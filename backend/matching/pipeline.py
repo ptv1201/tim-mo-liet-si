@@ -1,0 +1,358 @@
+"""Quét định kỳ: trích xuất tăng dần -> dựng hồ sơ so khớp -> tìm ứng viên -> chấm điểm -> lưu cặp.
+
+Nguyên tắc tiết kiệm:
+- Mỗi nội dung chỉ trích xuất lại khi content_hash hoặc extractor_version đổi.
+- Mỗi cặp chỉ chấm lại khi version của một trong hai bên (hoặc scorer_version) đổi.
+- Cặp đã từ chối không đề xuất lại trừ khi điểm tăng đáng kể; cặp đã duyệt/đã gửi giữ nguyên.
+- LLM xếp hạng lại chỉ cho cặp sát ngưỡng, một lần cho mỗi phiên bản cặp.
+"""
+import logging
+import re
+from datetime import datetime, timezone as dt_tz
+
+from django.conf import settings
+from django.db.models import Q
+from django.utils import timezone
+
+from community.models import Comment, Post
+
+from . import llm
+from .extract import content_hash, current_version, extract_text, stable_json_hash
+from .models import Extraction, JobState, MartyrRecord, MatchItem, MatchPair, SourceType
+from .normalize import given_name, norm, norm_name, norm_place, province_keys, redact_pii, split_aliases, unit_codes
+from .scoring import Profile, score
+
+log = logging.getLogger(__name__)
+EPOCH = datetime(2000, 1, 1, tzinfo=dt_tz.utc)
+REJECT_REOPEN_DELTA = 10.0  # điểm phải tăng ít nhất chừng này để mở lại cặp đã từ chối
+MAX_SCAN = 500
+
+
+# ---------------------------------------------------------------------------
+# 1. Trích xuất tăng dần
+# ---------------------------------------------------------------------------
+def _watermark(key: str) -> datetime:
+    st = JobState.objects.filter(key=key).first()
+    if st and st.value.get("ts"):
+        return datetime.fromisoformat(st.value["ts"])
+    return EPOCH
+
+
+def _set_watermark(key: str, ts: datetime):
+    JobState.objects.update_or_create(key=key, defaults={"value": {"ts": ts.isoformat()}})
+
+
+def _extract_one(source_type: str, source_id: int, text: str, version: str) -> tuple[Extraction, bool]:
+    """Trả về (extraction, changed). Không gọi lại trích xuất nếu nội dung và phiên bản không đổi."""
+    h = content_hash(text)
+    ex = Extraction.objects.filter(source_type=source_type, source_id=source_id).first()
+    if ex and ex.content_hash == h and ex.extractor_version == version:
+        return ex, False
+    entities, used_llm, relevant = extract_text(text)
+    if ex is None:
+        ex = Extraction(source_type=source_type, source_id=source_id)
+    ex.content_hash, ex.extractor_version = h, version
+    ex.entities, ex.used_llm, ex.relevant = entities, used_llm, relevant
+    ex.save()
+    return ex, True
+
+
+def sync_extractions(full: bool = False) -> set[int]:
+    """Trích xuất nội dung mới/sửa. Trả về tập post_id cần dựng lại hồ sơ."""
+    version = current_version()
+    started = timezone.now()
+    since = EPOCH if full else _watermark("extract")
+    touched_posts: set[int] = set()
+
+    extracted_posts = Extraction.objects.filter(source_type=SourceType.POST).values("source_id")
+    posts = Post.objects.filter(Q(updated_at__gte=since) | ~Q(pk__in=extracted_posts))
+    for post in posts.iterator():
+        # Văn bản không đổi thì không trích xuất lại, nhưng trường form có thể đã sửa
+        _extract_one(SourceType.POST, post.pk, post.title + "\n" + post.body, version)
+        touched_posts.add(post.pk)
+
+    extracted_comments = Extraction.objects.filter(source_type=SourceType.COMMENT).values("source_id")
+    comments = Comment.objects.filter(Q(updated_at__gte=since) | ~Q(pk__in=extracted_comments))
+    for c in comments.iterator():
+        _extract_one(SourceType.COMMENT, c.pk, c.body, version)
+        touched_posts.add(c.post_id)  # bình luận mới/sửa/ẩn có thể đổi hồ sơ của bài
+
+    _set_watermark("extract", started)
+    return touched_posts
+
+
+def sync_records(full: bool = False) -> int:
+    since = EPOCH if full else _watermark("records")
+    started = timezone.now()
+    n = 0
+    qs = MartyrRecord.objects.filter(Q(updated_at__gte=since) | Q(match_item__isnull=True))
+    for rec in qs.iterator():
+        upsert_item_for_record(rec)
+        n += 1
+    _set_watermark("records", started)
+    return n
+
+
+# ---------------------------------------------------------------------------
+# 2. Dựng hồ sơ so khớp (MatchItem)
+# ---------------------------------------------------------------------------
+def parse_hometown(text: str) -> tuple[str, str, str]:
+    """Tách "xã A, huyện B, tỉnh C" -> (xã, huyện, tỉnh) đã chuẩn hóa (có thể rỗng)."""
+    commune = district = province = ""
+    unlabeled = []
+    for part in re.split(r"[,\-–;]", text or ""):
+        n = norm(part)
+        if not n or re.search(r"\d|\b(don vi|hy sinh|sinh nam|nhap ngu)\b", n):
+            continue
+        if re.match(r"^(xa|phuong|thi tran|tt)\b", n):
+            commune = norm_place(n)
+        elif re.match(r"^(huyen|quan|thi xa|tx)\b", n):
+            district = norm_place(n)
+        elif re.match(r"^(tinh|thanh pho|tp)\b", n) or province_keys(n):
+            province = n
+        elif len(n.split()) <= 4:
+            unlabeled.append(n)
+    # "quê Hải Hậu, Nam Định": phần không ghi cấp đứng trước tỉnh thường là huyện
+    if unlabeled and not district:
+        district = unlabeled.pop()
+    if unlabeled and not commune:
+        commune = unlabeled.pop()
+    return commune, district, province
+
+
+def _save_item(item: MatchItem, keys: dict):
+    for k, v in keys.items():
+        setattr(item, k, v)
+    new_version = stable_json_hash(keys)
+    if item.version != new_version:
+        item.version = new_version
+        item.dirty = True
+    item.save()
+    return item
+
+
+def _keys(name, aliases, birth, death, provinces, district, commune, units, parents, cemetery) -> dict:
+    nn = norm_name(name or "")
+    return {
+        "norm_name": nn[:120],
+        "given_name": given_name(nn)[:30],
+        "aliases": sorted({a for a in aliases if a and a != nn}),
+        "birth_year": birth or None,
+        "death_year": death or None,
+        "province_keys": ("|" + "|".join(sorted(provinces)) + "|") if provinces else "",
+        "district": district[:100],
+        "commune": commune[:100],
+        "units": sorted(units),
+        "parents": sorted({norm_name(p) for p in parents if p}),
+        "cemetery": norm(cemetery)[:200],
+    }
+
+
+def upsert_item_for_post(post: Post) -> MatchItem:
+    ex = Extraction.objects.filter(source_type=SourceType.POST, source_id=post.pk).first()
+    ent = ex.entities if ex else {}
+    # Bổ sung từ bình luận: chỉ các trường bài còn trống (đơn vị thì cộng dồn)
+    comment_ents = [
+        e.entities for e in Extraction.objects.filter(
+            source_type=SourceType.COMMENT, relevant=True,
+            source_id__in=post.comments.filter(is_hidden=False).values("pk"),
+        )
+    ]
+
+    def first(*vals):
+        return next((v for v in vals if v), None)
+
+    name = first(post.martyr_name, ent.get("name"))
+    aliases = split_aliases(post.aliases) + [norm_name(a) for a in ent.get("aliases", [])]
+    hometown_text = ", ".join(p for p in (post.hometown_commune, post.hometown_district, post.hometown_province) if p)
+    provinces = province_keys(post.hometown_province) or province_keys(hometown_text) or set(ent.get("provinces", []))
+    units = unit_codes(post.unit) | set(ent.get("units", []))
+    birth = first(post.birth_year, ent.get("birth_year"))
+    death = first(post.death_year, ent.get("death_year"))
+    cemetery = first(post.cemetery, post.known_burial, ent.get("cemetery")) or ""
+    district = norm_place(post.hometown_district)
+    commune = norm_place(post.hometown_commune)
+    if not (district or commune) and ent.get("hometown"):
+        commune, district, _ = parse_hometown(ent["hometown"])
+
+    for ce in comment_ents:
+        units |= set(ce.get("units", []))
+        birth = birth or ce.get("birth_year")
+        death = death or ce.get("death_year")
+        cemetery = cemetery or ce.get("cemetery", "")
+        if not provinces:
+            provinces = set(ce.get("provinces", []))
+
+    keys = _keys(name, aliases, birth, death, provinces, district, commune, units,
+                 [post.father_name, post.mother_name, ent.get("father_name"), ent.get("mother_name")], cemetery)
+    item = getattr(post, "match_item", None) or MatchItem(post=post, kind=post.kind)
+    item.kind = post.kind
+    item.active = post.status == Post.Status.ACTIVE
+    return _save_item(item, keys)
+
+
+def upsert_item_for_record(rec: MartyrRecord) -> MatchItem:
+    commune, district, _ = parse_hometown(rec.hometown)
+    keys = _keys(rec.full_name, split_aliases(rec.aliases), rec.birth_year, rec.death_year,
+                 province_keys(rec.hometown), district, commune, unit_codes(rec.unit), [], rec.cemetery)
+    item = getattr(rec, "match_item", None) or MatchItem(record=rec, kind=MatchItem.Kind.RECORD)
+    return _save_item(item, keys)
+
+
+# ---------------------------------------------------------------------------
+# 3. Tìm ứng viên qua chỉ mục (không quét mọi cặp)
+# ---------------------------------------------------------------------------
+def find_candidates(item: MatchItem, profile: Profile):
+    qs = MatchItem.objects.filter(active=True).exclude(pk=item.pk)
+    if item.kind == MatchItem.Kind.RECORD:
+        qs = qs.exclude(kind=MatchItem.Kind.RECORD)
+    if item.case_id:
+        qs = qs.exclude(case_id=item.case_id)
+
+    given = {given_name(n) for n in profile.names if n}
+    channel = Q(given_name__in=given) if given else Q(pk__in=[])
+    if profile.provinces and profile.birth_year:
+        prov_q = Q()
+        for p in profile.provinces:
+            prov_q |= Q(province_keys__contains=f"|{p}|")
+        channel |= prov_q & Q(birth_year__range=(profile.birth_year - 2, profile.birth_year + 2))
+    ids = set(qs.filter(channel).values_list("pk", flat=True)[:MAX_SCAN])
+
+    if settings.IS_POSTGRES and profile.names:
+        from django.contrib.postgres.search import TrigramSimilarity
+        for n in profile.names[:3]:
+            ids |= set(
+                qs.annotate(sim=TrigramSimilarity("norm_name", n)).filter(sim__gt=0.35)
+                .order_by("-sim").values_list("pk", flat=True)[:100]
+            )
+    return MatchItem.objects.filter(pk__in=ids).select_related("case")
+
+
+def profile_for(item: MatchItem, cache: dict) -> Profile:
+    """Hồ sơ của item; nếu item thuộc case thì dùng hồ sơ gộp của cả case."""
+    if not item.case_id:
+        return Profile.from_item(item)
+    if item.case_id not in cache:
+        prof = Profile()
+        for member in MatchItem.objects.filter(case_id=item.case_id):
+            prof = prof.merged(Profile.from_item(member))
+        cache[item.case_id] = prof
+    return cache[item.case_id]
+
+
+# ---------------------------------------------------------------------------
+# 4. Chấm điểm và lưu cặp theo quy tắc dùng lại
+# ---------------------------------------------------------------------------
+def upsert_pair(a: MatchItem, b: MatchItem, s: float, breakdown: dict, threshold: float) -> MatchPair | None:
+    if a.pk > b.pk:
+        a, b = b, a
+    scorer_version = settings.MATCHING["SCORER_VERSION"]
+    pair = MatchPair.objects.filter(item_a=a, item_b=b).first()
+    if pair is None:
+        if s < settings.MATCHING["NIGHTLY_THRESHOLD"] - 20:
+            return None  # quá thấp, không cần lưu
+        return MatchPair.objects.create(
+            item_a=a, item_b=b, version_a=a.version, version_b=b.version, scorer_version=scorer_version,
+            score=s, score_breakdown=breakdown,
+            status=MatchPair.Status.PENDING if s >= threshold else MatchPair.Status.AUTO_LOW,
+        )
+    unchanged = pair.version_a == a.version and pair.version_b == b.version and pair.scorer_version == scorer_version
+    if unchanged and not (pair.status == MatchPair.Status.AUTO_LOW and s >= threshold):
+        return pair  # đã tính, không làm lại
+    if pair.status in (MatchPair.Status.APPROVED, MatchPair.Status.NOTIFIED):
+        return pair  # quyết định của người duyệt là cuối cùng
+    old = pair.score
+    pair.version_a, pair.version_b, pair.scorer_version = a.version, b.version, scorer_version
+    pair.score, pair.score_breakdown = s, breakdown
+    if not unchanged:
+        pair.llm_verdict, pair.llm_reason = "", ""
+    if pair.status == MatchPair.Status.REJECTED:
+        if s >= threshold and s >= old + REJECT_REOPEN_DELTA:
+            pair.status = MatchPair.Status.PENDING
+            pair.review_note = (pair.review_note + f"\n[Tự mở lại: điểm {old:.0f} → {s:.0f}]").strip()
+    else:
+        pair.status = MatchPair.Status.PENDING if s >= threshold else MatchPair.Status.AUTO_LOW
+    pair.save()
+    return pair
+
+
+def process_dirty(threshold: float | None = None, only_dirty: bool = True) -> dict:
+    threshold = threshold if threshold is not None else settings.MATCHING["PENDING_THRESHOLD"]
+    stats = {"items": 0, "pairs": 0, "pending": 0}
+    qs = MatchItem.objects.filter(active=True)
+    if only_dirty:
+        qs = qs.filter(dirty=True)
+    case_cache: dict = {}
+    for item in qs.select_related("case").iterator():
+        stats["items"] += 1
+        prof = profile_for(item, case_cache)
+        if prof.names:
+            for cand in find_candidates(item, prof):
+                if item.kind == cand.kind == MatchItem.Kind.RECORD:
+                    continue
+                s, breakdown = score(prof, profile_for(cand, case_cache))
+                pair = upsert_pair(item, cand, s, breakdown, threshold)
+                if pair:
+                    stats["pairs"] += 1
+                    stats["pending"] += pair.status == MatchPair.Status.PENDING
+        MatchItem.objects.filter(pk=item.pk, version=item.version).update(dirty=False)
+    return stats
+
+
+# ---------------------------------------------------------------------------
+# 5. LLM xếp hạng lại các cặp sát ngưỡng (tùy chọn)
+# ---------------------------------------------------------------------------
+RERANK_SYSTEM_PROMPT = """Bạn hỗ trợ người kiểm duyệt đánh giá hai hồ sơ có phải cùng một liệt sĩ không.
+Lưu ý: tên có thể khác dấu/viết tắt, tỉnh có thể đổi tên do sáp nhập, năm có thể lệch 1-2 năm.
+Chỉ trả về JSON: {"verdict": "likely" | "unsure" | "unlikely", "reason": "<tối đa 2 câu tiếng Việt>"}"""
+
+
+def _describe(item: MatchItem) -> str:
+    src = item.post or item.record
+    base = {
+        "tên": item.norm_name, "tên khác": item.aliases, "năm sinh": item.birth_year,
+        "năm hy sinh": item.death_year, "tỉnh": sorted(item.province_set), "huyện": item.district,
+        "xã": item.commune, "đơn vị": item.units, "cha mẹ": item.parents, "nghĩa trang": item.cemetery,
+    }
+    text = ""
+    if item.post_id:
+        text = redact_pii(f"{src.title}\n{src.body}")[:1200]
+    return f"{base}\n{text}"
+
+
+def rerank_pending(limit: int = 50) -> int:
+    if not llm.enabled():
+        return 0
+    lo, hi = settings.MATCHING["LLM_RERANK_BAND"]
+    pairs = MatchPair.objects.filter(
+        status=MatchPair.Status.PENDING, llm_verdict="", score__gte=lo, score__lte=hi
+    ).select_related("item_a__post", "item_a__record", "item_b__post", "item_b__record")[:limit]
+    n = 0
+    for pair in pairs:
+        try:
+            data = llm.chat_json(RERANK_SYSTEM_PROMPT, f"HỒ SƠ A:\n{_describe(pair.item_a)}\n\nHỒ SƠ B:\n{_describe(pair.item_b)}")
+        except Exception:
+            log.exception("LLM rerank failed for pair %s", pair.pk)
+            continue
+        if isinstance(data, dict) and data.get("verdict") in MatchPair.Verdict.values:
+            pair.llm_verdict = data["verdict"]
+            pair.llm_reason = str(data.get("reason", ""))[:500]
+            pair.save(update_fields=["llm_verdict", "llm_reason", "updated_at"])
+            n += 1
+    return n
+
+
+# ---------------------------------------------------------------------------
+def run(nightly: bool = False) -> dict:
+    touched = sync_extractions(full=False)
+    for post in Post.objects.filter(pk__in=touched).select_related("match_item"):
+        upsert_item_for_post(post)
+    n_rec = sync_records()
+    if nightly:
+        # Quét lại các bài còn mở, chưa thuộc case, với ngưỡng thấp hơn (cặp đã tính được dùng lại)
+        stats = process_dirty(threshold=settings.MATCHING["NIGHTLY_THRESHOLD"], only_dirty=False)
+    else:
+        stats = process_dirty()
+    stats.update({"posts_rebuilt": len(touched), "records_synced": n_rec, "llm_reranked": rerank_pending()})
+    log.info("matching run: %s", stats)
+    return stats

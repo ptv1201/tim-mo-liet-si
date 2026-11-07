@@ -1,0 +1,7 @@
+<div class="rv-card">
+  <small>{{ s.label }} · {{ s.author }}</small>
+  <h3><a href="{{ s.url }}" target="_blank">{{ s.title }}</a></h3>
+  {% if s.body %}<div class="rv-body">{{ s.body }}</div>{% endif %}
+  {% for k, v in s.extra.items %}{% if v %}<p><b>{{ k }}:</b> {{ v }}</p>{% endif %}{% endfor %}
+  {% if s.images %}<div class="rv-imgs">{% for u in s.images %}<a href="{{ u }}" target="_blank"><img src="{{ u }}" alt="ảnh"></a>{% endfor %}</div>{% endif %}
+</div>

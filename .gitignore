@@ -1,0 +1,32 @@
+# Bí mật & dữ liệu cục bộ
+.env
+*.sqlite3
+backend/media/
+backend/staticfiles/
+backups/
+*.dump
+firebase-*.json
+google-services.json
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Android / Gradle
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/.kotlin/
+*.iml
+*.apk
+*.keystore
+*.jks
+
+# Hệ điều hành / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

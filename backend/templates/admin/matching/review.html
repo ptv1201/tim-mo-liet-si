@@ -1,0 +1,77 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}
+<style>
+  .rv-head{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+  .rv-score{font-size:28px;font-weight:700}
+  .rv-pill{padding:2px 10px;border-radius:999px;background:var(--darkened-bg);font-size:12px}
+  .rv-warn{background:#fff4e5;color:#8a4b00;border:1px solid #f0c27a;padding:8px 12px;border-radius:6px;margin:8px 0}
+  .rv-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:800px){.rv-grid{grid-template-columns:1fr}}
+  .rv-card{border:1px solid var(--hairline-color);border-radius:8px;padding:12px;background:var(--body-bg)}
+  .rv-card h3{margin:0 0 4px;font-size:15px}
+  .rv-body{white-space:pre-wrap;max-height:220px;overflow:auto;font-size:13px;color:var(--body-quiet-color)}
+  table.rv{width:100%;border-collapse:collapse;margin:16px 0}
+  table.rv td,table.rv th{padding:6px 8px;border-bottom:1px solid var(--hairline-color);vertical-align:top;font-size:13px}
+  table.rv small{color:var(--body-quiet-color)}
+  tr.hi td.v{background:rgba(26,127,55,.14)} tr.mid td.v{background:rgba(154,103,0,.14)}
+  tr.lo td.v{background:rgba(207,34,46,.12)} tr.na td{color:var(--body-quiet-color)}
+  .rv-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  .rv-actions button{padding:8px 14px;border-radius:6px;border:0;cursor:pointer;font-weight:600}
+  .b-ok{background:#1a7f37;color:#fff}.b-no{background:#cf222e;color:#fff}.b-n{background:var(--button-bg);color:#fff}
+  .rv-imgs img{max-width:140px;max-height:140px;margin:4px;border-radius:4px}
+</style>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Trang chủ</a> ›
+<a href="{% url 'admin:matching_matchpair_changelist' %}">Cặp khớp</a> › #{{ pair.pk }}</div>{% endblock %}
+{% block content %}
+<div class="rv-head">
+  <span class="rv-score">{{ pair.score|floatformat:0 }} điểm</span>
+  <span class="rv-pill">{{ pair.get_status_display }}</span>
+  {% if pair.llm_verdict %}<span class="rv-pill">LLM: {{ pair.get_llm_verdict_display }}</span>{% endif %}
+  <span class="rv-pill">Còn {{ pending_count }} cặp chờ duyệt</span>
+</div>
+{% if pair.llm_reason %}<p><b>Nhận xét của LLM (chỉ tham khảo):</b> {{ pair.llm_reason }}</p>{% endif %}
+{% if a.scam or b.scam %}<div class="rv-warn">⚠ Một bên bị gắn cờ nghi lừa đảo. Kiểm tra kỹ trước khi gửi thông báo.</div>{% endif %}
+
+<div class="rv-grid">
+  {% with s=a %}{% include "admin/matching/_side.html" %}{% endwith %}
+  {% with s=b %}{% include "admin/matching/_side.html" %}{% endwith %}
+</div>
+
+<table class="rv">
+  <thead><tr><th>Trường</th><th>Trọng số</th><th>Bên A</th><th>Bên B</th><th>Mức giống</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr class="{{ r.css }}">
+      <td>{{ r.label }}</td><td>{{ r.weight }}</td>
+      <td class="v">{{ r.a|default:"—" }}{% if r.a_norm %}<br><small>{{ r.a_norm }}</small>{% endif %}</td>
+      <td class="v">{{ r.b|default:"—" }}{% if r.b_norm %}<br><small>{{ r.b_norm }}</small>{% endif %}</td>
+      <td>{% if r.sim is None %}không so được{% else %}{% widthratio r.sim 1 100 %}%{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+{% if contacts %}
+<div class="rv-card">
+  <h3>Kết nối liên hệ (chỉ admin thấy)</h3>
+  {% for c in contacts %}<p>{{ c.name }} – {{ c.email }} {{ c.phone }} – {% if c.consent %}✅ đã đồng ý{% else %}⏳ chưa đồng ý{% endif %}</p>{% endfor %}
+  {% if pair.contact_shared_at %}<p>Đã chuyển liên hệ lúc {{ pair.contact_shared_at }}</p>{% endif %}
+</div>
+{% endif %}
+
+<form method="post">{% csrf_token %}
+  <p><textarea name="note" rows="2" style="width:100%" placeholder="Ghi chú của người duyệt (tùy chọn)">{{ pair.review_note }}</textarea></p>
+  <div class="rv-actions">
+    {% if pair.status == "pending" or pair.status == "auto_low" or pair.status == "rejected" %}
+      <button class="b-ok" name="action" value="approve_notify">Duyệt &amp; gửi thông báo</button>
+      <button class="b-n" name="action" value="approve">Chỉ duyệt (gom hồ sơ)</button>
+    {% endif %}
+    {% if pair.status == "approved" %}<button class="b-ok" name="action" value="notify">Gửi thông báo</button>{% endif %}
+    {% if pair.status != "notified" and pair.status != "rejected" %}<button class="b-no" name="action" value="reject">Từ chối</button>{% endif %}
+    {% if pair.status == "notified" and not pair.contact_shared_at %}<button class="b-n" name="action" value="contact_shared">Đánh dấu đã chuyển liên hệ</button>{% endif %}
+  </div>
+</form>
+
+<h3 style="margin-top:20px">Lịch sử thao tác</h3>
+<ul>{% for h in history %}<li>{{ h.created_at }} – {{ h.actor|default:"hệ thống" }} – {{ h.action }}</li>{% empty %}<li>Chưa có.</li>{% endfor %}</ul>
+{% endblock %}

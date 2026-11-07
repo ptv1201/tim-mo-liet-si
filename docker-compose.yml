@@ -1,0 +1,61 @@
+# Triển khai trên một VPS 2 vCPU / 4GB:  docker compose up -d --build
+# Cần file .env (sao chép từ .env.example và điền giá trị thật).
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: timmo
+      POSTGRES_USER: timmo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Cần đặt POSTGRES_PASSWORD trong .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U timmo"]
+      interval: 10s
+      retries: 5
+
+  web:
+    build: ./backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://timmo:${POSTGRES_PASSWORD}@db:5432/timmo
+      DJANGO_DEBUG: "false"
+    command: sh -c "python manage.py migrate --noinput && gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3 --timeout 60"
+    volumes:
+      - media:/app/media
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Quét so khớp mỗi 15 phút, quét lại ban đêm lúc 2 giờ (giờ VN)
+  worker:
+    build: ./backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://timmo:${POSTGRES_PASSWORD}@db:5432/timmo
+      DJANGO_DEBUG: "false"
+    command: python manage.py run_matching --loop 900 --nightly-hour 2
+    depends_on:
+      web:
+        condition: service_started
+
+  # HTTPS tự động (Let's Encrypt). Đặt DOMAIN trong .env và trỏ DNS về VPS.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - media:/srv/media:ro
+      - caddy_data:/data
+    depends_on: [web]
+
+volumes:
+  pgdata:
+  media:
+  caddy_data:

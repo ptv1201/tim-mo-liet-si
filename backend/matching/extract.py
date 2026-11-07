@@ -1,0 +1,156 @@
+"""Trích xuất thông tin liệt sĩ từ văn bản.
+
+Tầng 1 (miễn phí): luật + regex + từ điển địa danh.
+Tầng 2 (tùy chọn): DeepSeek, chỉ gọi khi văn bản tự do có dấu hiệu liên quan
+mà luật chưa trích đủ. Văn bản luôn được che dữ liệu cá nhân trước khi gửi.
+"""
+import hashlib
+import json
+import logging
+import re
+
+from . import llm
+from .normalize import norm, norm_name, province_keys, redact_pii, split_aliases, unit_codes, years_in
+
+log = logging.getLogger(__name__)
+
+RULE_VERSION = "rules-v1"
+LLM_VERSION = "llm-v1"
+
+# Từ khóa cho thấy văn bản có thông tin hữu ích cho việc tìm mộ
+_RELEVANT = [
+    "liet si", "hy sinh", "nghia trang", "mo ", "bia", "que", "don vi", "trung doan",
+    "su doan", "tieu doan", "nhap ngu", "sinh nam", "an tang", "hai cot", "quy tap",
+]
+# Bình luận xã giao không cần xử lý
+_SMALL_TALK = re.compile(
+    r"^(cam on|xin chia buon|chia buon|thanh kinh phan uu|kinh vieng|vinh biet|"
+    r"cau mong|mong som|chuc gia dinh|up|len|hong|theo doi|\.+)\b.{0,40}$"
+)
+
+_NAME_AFTER = re.compile(
+    r"(?:liet si|ls|ten la|ho ten|bac|chu|ong)\s*[:\-]?\s*"
+    r"([A-ZĐÀ-Ỹ][a-zà-ỹđ]+(?:\s+[A-ZĐÀ-Ỹ][a-zà-ỹđ]+){1,4})"
+)
+_CEMETERY = re.compile(r"(?i)(nghĩa trang[^\n,.;]{2,80})")
+_BIRTH = re.compile(r"(?:sinh|sn|năm sinh)\s*(?:năm)?\s*[:\-]?\s*(\d{4})", re.I)
+_DEATH = re.compile(r"(?:hy sinh|hi sinh|mất|tử trận)[^\d\n]{0,25}(\d{4})", re.I)
+_HOMETOWN = re.compile(r"(?i)\bquê(?:\s*quán)?\s*[:\-]?\s*([^\n.;]{3,120})")
+
+
+def content_hash(text: str) -> str:
+    return hashlib.sha256((text or "").encode("utf-8")).hexdigest()
+
+
+def is_relevant(text: str) -> bool:
+    n = norm(text)
+    if len(n) < 12 or _SMALL_TALK.match(n):
+        return False
+    padded = " " + n + " "
+    return any(k in padded for k in _RELEVANT) or bool(years_in(text)) or bool(unit_codes(text))
+
+
+def rule_extract(text: str) -> dict:
+    """Trích thông tin bằng luật. Trả về dict entities (có thể rỗng)."""
+    ent: dict = {}
+    if not text:
+        return ent
+    # Tên: tìm sau các tiền tố "liệt sĩ", "bác", "chú"…, trên văn bản gốc (cần chữ hoa)
+    accentless_prefix = re.sub(r"(?i)liệt sĩ|liệt sỹ", "liet si", text)
+    accentless_prefix = re.sub(r"(?i)\btên là\b", "ten la", accentless_prefix)
+    accentless_prefix = re.sub(r"(?i)\bhọ tên\b", "ho ten", accentless_prefix)
+    accentless_prefix = re.sub(r"\bBác\b|\bbác\b", "bac", accentless_prefix)
+    accentless_prefix = re.sub(r"\bChú\b|\bchú\b", "chu", accentless_prefix)
+    accentless_prefix = re.sub(r"\bÔng\b|\bông\b", "ong", accentless_prefix)
+    m = _NAME_AFTER.search(accentless_prefix)
+    if m:
+        ent["name"] = m.group(1).strip()
+
+    if m := _BIRTH.search(text):
+        ent["birth_year"] = int(m.group(1))
+    if m := _DEATH.search(text):
+        ent["death_year"] = int(m.group(1))
+    if m := _HOMETOWN.search(text):
+        ent["hometown"] = m.group(1).strip()
+    if m := _CEMETERY.search(text):
+        ent["cemetery"] = m.group(1).strip()
+    units = unit_codes(text)
+    if units:
+        ent["units"] = sorted(units)
+    provinces = province_keys(text)
+    if provinces:
+        ent["provinces"] = sorted(provinces)
+    return ent
+
+
+def _needs_llm(text: str, ent: dict) -> bool:
+    if not llm.enabled() or not is_relevant(text):
+        return False
+    core = sum(1 for k in ("name", "hometown", "units", "birth_year", "death_year", "cemetery") if ent.get(k))
+    return len(norm(text)) > 60 and core < 3
+
+
+EXTRACT_SYSTEM_PROMPT = """Bạn là công cụ trích xuất thông tin liệt sĩ từ bài viết tiếng Việt về tìm mộ.
+Chỉ trả về MỘT đối tượng JSON, không giải thích. Trường nào không có trong văn bản thì để null, KHÔNG đoán.
+Schema:
+{"name": string|null, "aliases": [string], "birth_year": int|null, "death_year": int|null,
+ "hometown": string|null, "unit": string|null, "father_name": string|null, "mother_name": string|null,
+ "cemetery": string|null, "grave_location": string|null, "death_place": string|null,
+ "relevant": bool}
+"relevant" = false nếu văn bản không chứa thông tin giúp xác định liệt sĩ hoặc mộ (ví dụ lời chia buồn, cảm ơn)."""
+
+
+def llm_extract(text: str) -> dict | None:
+    data = llm.chat_json(EXTRACT_SYSTEM_PROMPT, redact_pii(text)[:6000])
+    if not isinstance(data, dict):
+        return None
+    out: dict = {"relevant": bool(data.get("relevant", True))}
+    for k in ("name", "hometown", "unit", "father_name", "mother_name", "cemetery", "grave_location", "death_place"):
+        v = data.get(k)
+        if isinstance(v, str) and v.strip():
+            out[k] = v.strip()[:200]
+    for k in ("birth_year", "death_year"):
+        v = data.get(k)
+        if isinstance(v, int) and 1880 <= v <= 2030:
+            out[k] = v
+    aliases = data.get("aliases")
+    if isinstance(aliases, list):
+        out["aliases"] = [a.strip()[:80] for a in aliases if isinstance(a, str) and a.strip()][:5]
+    if out.get("unit"):
+        out["units"] = sorted(unit_codes(out["unit"]))
+    if out.get("hometown"):
+        out["provinces"] = sorted(province_keys(out["hometown"]))
+    return out
+
+
+def extract_text(text: str) -> tuple[dict, bool, bool]:
+    """Trả về (entities, used_llm, relevant)."""
+    if not is_relevant(text):
+        return {}, False, False
+    ent = rule_extract(text)
+    if _needs_llm(text, ent):
+        try:
+            got = llm_extract(text)
+        except Exception:  # LLM lỗi không được làm hỏng pipeline
+            log.exception("LLM extract failed")
+            got = None
+        if got is not None:
+            relevant = got.pop("relevant", True)
+            # Luật ưu tiên cho các trường đã có; LLM bổ sung chỗ trống
+            merged = {**got, **{k: v for k, v in ent.items() if v}}
+            return merged, True, relevant
+    return ent, False, True
+
+
+def current_version() -> str:
+    return f"{RULE_VERSION}+{LLM_VERSION if llm.enabled() else 'nollm'}"
+
+
+def stable_json_hash(obj) -> str:
+    return content_hash(json.dumps(obj, sort_keys=True, ensure_ascii=False, default=str))
+
+
+__all__ = [
+    "content_hash", "extract_text", "rule_extract", "current_version", "stable_json_hash",
+    "norm_name", "split_aliases",
+]
