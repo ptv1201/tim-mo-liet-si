@@ -1,0 +1,84 @@
+package vn.timmolietsi.app.domain.repository
+
+import vn.timmolietsi.app.domain.model.AdminUser
+import vn.timmolietsi.app.domain.model.AppNotification
+import vn.timmolietsi.app.domain.model.Comment
+import vn.timmolietsi.app.domain.model.MartyrRecord
+import vn.timmolietsi.app.domain.model.MatchDecision
+import vn.timmolietsi.app.domain.model.MatchReview
+import vn.timmolietsi.app.domain.model.MatchSummary
+import vn.timmolietsi.app.domain.model.ModerationSummary
+import vn.timmolietsi.app.domain.model.MyMatch
+import vn.timmolietsi.app.domain.model.Page
+import vn.timmolietsi.app.domain.model.Post
+import vn.timmolietsi.app.domain.model.PostDraft
+import vn.timmolietsi.app.domain.model.Province
+import vn.timmolietsi.app.domain.model.ProviderRole
+import vn.timmolietsi.app.domain.model.ReportItem
+import vn.timmolietsi.app.domain.model.SearchPage
+import vn.timmolietsi.app.domain.model.SearchQuery
+import vn.timmolietsi.app.domain.model.User
+import vn.timmolietsi.app.domain.model.UserAction
+
+/**
+ * Hợp đồng tầng domain. Tầng data hiện thực bằng REST API; tầng presentation chỉ biết các interface này.
+ * Mọi hàm ném [vn.timmolietsi.app.domain.DomainException] khi lỗi.
+ */
+interface AuthRepository {
+    val isLoggedIn: Boolean
+    suspend fun login(email: String, password: String)
+    suspend fun register(email: String, password: String, displayName: String, role: ProviderRole, acceptTerms: Boolean)
+    suspend fun logout()
+    suspend fun currentUser(): User
+    suspend fun updateProfile(displayName: String, phone: String, role: ProviderRole): User
+    suspend fun deleteAccount()
+    var serverUrl: String
+}
+
+interface PostRepository {
+    suspend fun myPosts(): List<Post>
+    suspend fun post(id: Long): Post
+    suspend fun create(draft: PostDraft): Post
+    suspend fun update(id: Long, draft: PostDraft): Post
+    suspend fun markResolved(id: Long): Post
+    suspend fun delete(id: Long)
+    suspend fun comments(postId: Long): List<Comment>
+    suspend fun addComment(postId: Long, body: String, parentId: Long?): Comment
+    suspend fun reportPost(id: Long, reason: String)
+    suspend fun reportComment(id: Long, reason: String)
+    suspend fun blockUser(userId: Long)
+    suspend fun uploadImage(postId: Long, bytes: ByteArray, mime: String)
+    suspend fun imageBytes(url: String): ByteArray
+}
+
+interface SearchRepository {
+    suspend fun search(query: SearchQuery, page: Int): SearchPage
+    suspend fun record(id: Long): MartyrRecord
+    suspend fun provinces(): List<Province>
+}
+
+interface NotificationRepository {
+    suspend fun notifications(): List<AppNotification>
+    suspend fun unreadCount(): Int
+    suspend fun markRead(id: Long)
+    suspend fun markAllRead()
+    suspend fun myMatches(): List<MyMatch>
+    suspend fun consent(matchId: Long): MyMatch
+}
+
+interface ModerationRepository {
+    suspend fun summary(): ModerationSummary
+    suspend fun pendingPosts(filter: String): Page<Post>
+    suspend fun reviewPost(id: Long, approve: Boolean, note: String): Post
+    suspend fun matches(status: String, kind: String?): Page<MatchSummary>
+    suspend fun matchReview(id: Long): MatchReview
+    suspend fun decideMatch(id: Long, decision: MatchDecision, note: String): MatchReview
+    suspend fun reports(): List<ReportItem>
+    suspend fun resolveReport(id: Long, hide: Boolean): ReportItem
+    suspend fun verifyRecord(id: Long, status: String, note: String): MartyrRecord
+}
+
+interface AdminRepository {
+    suspend fun users(query: String, filter: String): List<AdminUser>
+    suspend fun act(userId: Long, action: UserAction, reason: String): AdminUser
+}

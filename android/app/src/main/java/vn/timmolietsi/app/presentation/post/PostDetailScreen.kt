@@ -1,0 +1,210 @@
+package vn.timmolietsi.app.presentation.post
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import vn.timmolietsi.app.domain.model.Comment
+import vn.timmolietsi.app.domain.model.PostKind
+import vn.timmolietsi.app.domain.model.ReviewStatus
+import vn.timmolietsi.app.presentation.common.CollectEffects
+import vn.timmolietsi.app.presentation.common.ConfirmDialog
+import vn.timmolietsi.app.presentation.common.ErrorText
+import vn.timmolietsi.app.presentation.common.Field
+import vn.timmolietsi.app.presentation.common.FlagBadge
+import vn.timmolietsi.app.presentation.common.Loading
+import vn.timmolietsi.app.presentation.common.ReasonDialog
+import vn.timmolietsi.app.presentation.common.RemoteImage
+import vn.timmolietsi.app.presentation.common.ScamWarning
+import vn.timmolietsi.app.presentation.common.SectionTitle
+import vn.timmolietsi.app.presentation.common.TopBar
+import vn.timmolietsi.app.presentation.common.appViewModel
+import vn.timmolietsi.app.presentation.common.rememberToaster
+
+@Composable
+fun PostDetailScreen(id: Long, back: () -> Unit, edit: () -> Unit) {
+    val vm = appViewModel(key = "post-$id") { PostDetailViewModel(it.postRepository) }
+    val s by vm.state.collectAsStateWithLifecycle()
+    val toast = rememberToaster()
+    val context = LocalContext.current
+    var reportPost by remember { mutableStateOf(false) }
+    var reportComment by remember { mutableStateOf<Comment?>(null) }
+    var confirmBlock by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    LaunchedEffect(id) { vm.onAction(PostDetailAction.Load(id)) }
+    CollectEffects(vm.effects) {
+        when (it) {
+            is PostDetailEffect.Toast -> toast(it.msg)
+            PostDetailEffect.Close -> back()
+        }
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }?.let {
+                vm.onAction(PostDetailAction.UploadImage(it, mime))
+            }
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopBar("Chi tiết bài", back) {
+                if (s.post?.isOwner == true) TextButton(onClick = edit) { Text("Sửa", color = MaterialTheme.colorScheme.onPrimary) }
+            }
+        },
+        bottomBar = { CommentBar(s, vm::onAction) },
+    ) { inner ->
+        val p = s.post
+        if (p == null) { if (s.error != null) ErrorText(s.error) else Loading(); return@Scaffold }
+        LazyColumn(Modifier.fillMaxSize().padding(inner).padding(horizontal = 16.dp)) {
+            item {
+                if (p.reviewStatus != ReviewStatus.APPROVED) {
+                    val msg = if (p.reviewStatus == ReviewStatus.PENDING)
+                        "Bài đang chờ kiểm duyệt: chỉ bạn thấy bài này cho đến khi được duyệt."
+                    else "Bài cần chỉnh sửa: ${p.reviewNote}"
+                    Text(msg, color = Color(0xFF7A4100), style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 12.dp).fillMaxWidth()
+                            .background(Color(0xFFFFF4E5), RoundedCornerShape(8.dp)).padding(10.dp))
+                }
+                Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("${p.kind.label} · ${p.statusLabel}", style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary)
+                        if (p.scamFlag) FlagBadge()
+                    }
+                    Text(p.title, style = MaterialTheme.typography.headlineSmall)
+                    Text("${p.author.name}${p.posterRole?.let { " · ${it.label}" } ?: ""} · ${p.createdAt}",
+                        style = MaterialTheme.typography.labelSmall)
+                    if (p.body.isNotBlank()) Text(p.body, Modifier.padding(vertical = 8.dp))
+                }
+                val m = p.martyr
+                SectionTitle("Thông tin liệt sĩ")
+                Field("Họ tên", m.name); Field("Tên gọi khác", m.aliases); Field("Năm sinh", m.birthYear?.toString())
+                Field("Quê quán", m.hometown); Field("Cha", m.fatherName); Field("Mẹ", m.motherName)
+                Field("Đơn vị", m.unit); Field("Cấp bậc", m.rank); Field("Chức vụ", m.position)
+                Field("Nhập ngũ", m.enlistDate.ifBlank { m.enlistYear?.toString() ?: "" })
+                Field("Hy sinh", m.deathDate.ifBlank { m.deathYear?.toString() ?: "" })
+                Field("Lý do hy sinh", m.deathReason); Field("Nơi hy sinh", m.deathPlace)
+                Field("Nơi an táng đã biết", m.knownBurial)
+                if (p.kind == PostKind.PROVIDING) {
+                    SectionTitle("Thông tin phần mộ")
+                    Field("Nghĩa trang", p.grave.cemetery); Field("Vị trí mộ", p.grave.location)
+                    Field("Thông tin trên bia", p.grave.inscription)
+                }
+                if (p.relics.isNotBlank() || p.burialStory.isNotBlank()) {
+                    SectionTitle("Di vật & lời kể")
+                    Field("Di vật", p.relics)
+                    Field("Lời kể vị trí chôn cất", p.burialStory)
+                }
+                p.images.forEach { url ->
+                    Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) { RemoteImage(url, Modifier.fillMaxWidth().height(220.dp)) }
+                }
+                ScamWarning()
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (p.isOwner) {
+                        OutlinedButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+                            Text("Thêm ảnh")
+                        }
+                        if (p.status == "active") OutlinedButton(onClick = { vm.onAction(PostDetailAction.MarkResolved) }) { Text("Đã tìm thấy") }
+                        TextButton(onClick = { confirmDelete = true }) { Text("Xóa bài", color = MaterialTheme.colorScheme.error) }
+                    } else {
+                        OutlinedButton(onClick = { reportPost = true }) { Text("Báo cáo") }
+                        TextButton(onClick = { confirmBlock = true }) { Text("Chặn người đăng") }
+                    }
+                }
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                SectionTitle("Bình luận (${s.comments.size})")
+                Text("Hỏi đáp, bổ sung thông tin: người có kinh nghiệm có thể trả lời tại đây.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            items(s.comments, key = { it.id }) { c ->
+                Column(Modifier.fillMaxWidth().padding(start = if (c.parentId != null) 24.dp else 0.dp, top = 6.dp, bottom = 6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(c.author.name, style = MaterialTheme.typography.labelLarge)
+                        c.author.role?.let { Text(it.label, style = MaterialTheme.typography.labelSmall) }
+                        Text(c.createdAt, style = MaterialTheme.typography.labelSmall)
+                        if (c.scamFlag) FlagBadge()
+                    }
+                    Text(c.body)
+                    Row {
+                        TextButton(onClick = { vm.onAction(PostDetailAction.ReplyTo(c)) }) { Text("Trả lời") }
+                        TextButton(onClick = { reportComment = c }) { Text("Báo cáo") }
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(24.dp)) }
+        }
+        if (reportPost) ReasonDialog("Báo cáo bài viết", "Ví dụ: đòi tiền, thông tin sai, xúc phạm…", onDismiss = { reportPost = false }) {
+            reportPost = false; vm.onAction(PostDetailAction.ReportPost(it))
+        }
+        reportComment?.let { c ->
+            ReasonDialog("Báo cáo bình luận", "Ví dụ: đòi tiền, thông tin sai, xúc phạm…", onDismiss = { reportComment = null }) {
+                reportComment = null; vm.onAction(PostDetailAction.ReportComment(c.id, it))
+            }
+        }
+        if (confirmBlock) ConfirmDialog("Chặn ${p.author.name}?", "Bạn sẽ không thấy bài và bình luận của người này nữa.", "Chặn",
+            { confirmBlock = false }) { confirmBlock = false; vm.onAction(PostDetailAction.BlockAuthor(p.author.id)) }
+        if (confirmDelete) ConfirmDialog("Xóa bài?", "Bài và toàn bộ bình luận sẽ bị xóa vĩnh viễn.", "Xóa",
+            { confirmDelete = false }) { confirmDelete = false; vm.onAction(PostDetailAction.Delete) }
+    }
+}
+
+@Composable
+private fun CommentBar(s: PostDetailState, onAction: (PostDetailAction) -> Unit) {
+    Surface(tonalElevation = 3.dp) {
+        Column(Modifier.fillMaxWidth().imePadding().padding(8.dp)) {
+            s.replyTo?.let {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Trả lời ${it.author.name}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { onAction(PostDetailAction.ReplyTo(null)) }) { Text("Bỏ") }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    s.draftComment, { onAction(PostDetailAction.CommentText(it)) }, Modifier.weight(1f),
+                    placeholder = { Text("Hỏi, trả lời hoặc bổ sung thông tin…") }, maxLines = 4,
+                )
+                TextButton(enabled = s.draftComment.isNotBlank() && !s.sending, onClick = { onAction(PostDetailAction.SendComment) }) {
+                    Text("Gửi")
+                }
+            }
+        }
+    }
+}

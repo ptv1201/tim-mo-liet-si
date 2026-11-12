@@ -30,9 +30,25 @@ _YEAR = re.compile(r"\b(18[89]\d|19\d\d|20[0-2]\d)\b")
 EMPTY = {"", "không rõ", "khong ro", "không", "chưa rõ", "-", "?", "k rõ"}
 
 
+_LEADING_JUNK = re.compile(r"^[\s'\"`,.;:\-_*+=~!?/\|()\[\]]+")
+_NAME_PREFIX = re.compile(r"^(liệt\s*s[ĩỹiy]|ls|đ\s*/\s*c|đồng\s*chí)(?![a-zà-ỹ])\s*[:.\-]?\s*", re.I)
+
+
 def clean(v: str, limit: int = 500) -> str:
-    v = re.sub(r"\s+", " ", (v or "").strip()).strip(" .")
+    """Gộp khoảng trắng, bỏ ký tự rác ở đầu/cuối (dấu nháy, dấu phẩy… do nhập liệu)."""
+    v = re.sub(r"\s+", " ", (v or "").strip())
+    v = _LEADING_JUNK.sub("", v).strip(" .,;:'\"")
     return "" if v.lower() in EMPTY else v[:limit]
+
+
+def clean_name(v: str) -> str:
+    """"' Liệt sĩ: Phạm Văn Lý" -> "Phạm Văn Lý"; ",,,,Sơn" -> "Sơn". Bản gốc vẫn giữ trong raw."""
+    v = clean(v, 200)
+    prev = None
+    while prev != v:
+        prev = v
+        v = clean(_NAME_PREFIX.sub("", v), 200)
+    return v[:120]
 
 
 def year_of(v: str):
@@ -57,7 +73,7 @@ def to_record(row: dict, collected_at) -> MartyrRecord:
     detail = ", ".join(x for x in (clean(row.get("NguoiCungCap_CapBac")), clean(row.get("NguoiCungCap_ChucVu")),
                                    clean(row.get("NguoiCungCap_DonVi"))) if x)
     rec = MartyrRecord(
-        full_name=clean(row.get("HoTenLietSi"), 120),
+        full_name=clean_name(row.get("HoTenLietSi")),
         hometown=clean(row.get("QueQuan"), 300),
         rank=clean(row.get("CapBac"), 80),
         position=clean(row.get("ChucVu"), 120),
@@ -72,7 +88,7 @@ def to_record(row: dict, collected_at) -> MartyrRecord:
         source_url=(row.get("URL") or "").strip()[:500],
         source_kind=MartyrRecord.SourceKind.OFFICIAL,
         reporting_org=clean(row.get("DonVi"), 200),
-        provider_name=clean(row.get("NguoiCungCap_HoTen"), 120),
+        provider_name=clean_name(row.get("NguoiCungCap_HoTen")),
         provider_role="veteran",
         provider_birth_year=year_of(row.get("NguoiCungCap_NamSinh")),
         provider_detail=detail[:300],

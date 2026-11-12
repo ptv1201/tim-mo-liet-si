@@ -1,4 +1,4 @@
-package vn.timmolietsi.app.ui
+package vn.timmolietsi.app.presentation.auth
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,33 +21,31 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import vn.timmolietsi.app.BuildConfig
-import vn.timmolietsi.app.data.Api
+import vn.timmolietsi.app.domain.model.ProviderRole
+import vn.timmolietsi.app.presentation.common.CollectEffects
+import vn.timmolietsi.app.presentation.common.ErrorText
+import vn.timmolietsi.app.presentation.common.Picker
+import vn.timmolietsi.app.presentation.common.ScamWarning
+import vn.timmolietsi.app.presentation.common.appViewModel
 
 const val TERMS_TEXT =
     "Tôi đồng ý để ứng dụng xử lý dữ liệu cá nhân tôi cung cấp nhằm hỗ trợ tìm mộ liệt sĩ, theo Nghị định 13/2023/NĐ-CP. " +
         "Số điện thoại và email của tôi không được công khai; thông tin liên hệ chỉ được chuyển cho bên kia khi tôi đồng ý. " +
-        "Nội dung bài viết có thể được xử lý tự động (đã che số điện thoại, email, địa chỉ) để gợi ý kết quả khớp. " +
-        "Tôi có thể xóa tài khoản và toàn bộ dữ liệu bất cứ lúc nào."
+        "Bài đăng được người kiểm duyệt xem trước khi hiển thị công khai. Tôi có thể xóa tài khoản và toàn bộ dữ liệu bất cứ lúc nào."
 
 @Composable
-fun AuthScreen(api: Api, onDone: () -> Unit) {
-    var register by remember { mutableStateOf(false) }
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var name by remember { mutableStateOf("") }
-    var terms by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
+fun AuthScreen(onLoggedIn: () -> Unit) {
+    val vm = appViewModel { AuthViewModel(it.login, it.register, it.authRepository) }
+    val s by vm.state.collectAsStateWithLifecycle()
+    CollectEffects(vm.effects) { if (it == AuthEffect.LoggedIn) onLoggedIn() }
 
     Column(
         Modifier.fillMaxSize().systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -56,60 +54,46 @@ fun AuthScreen(api: Api, onDone: () -> Unit) {
     ) {
         Text("Tìm mộ liệt sĩ", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
         Text("Kết nối thân nhân với người biết thông tin phần mộ", style = MaterialTheme.typography.bodyMedium)
-        if (register) {
-            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Tên hiển thị") }, singleLine = true)
+        if (s.registerMode) {
+            OutlinedTextField(s.displayName, { vm.onAction(AuthAction.DisplayName(it)) }, Modifier.fillMaxWidth(),
+                label = { Text("Tên hiển thị") }, singleLine = true)
         }
         OutlinedTextField(
-            email, { email = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Email") }, singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+            s.email, { vm.onAction(AuthAction.Email(it)) }, Modifier.fillMaxWidth(), label = { Text("Email") },
+            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
         )
         OutlinedTextField(
-            password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Mật khẩu (tối thiểu 8 ký tự)") },
-            singleLine = true, visualTransformation = PasswordVisualTransformation(),
+            s.password, { vm.onAction(AuthAction.Password(it)) }, Modifier.fillMaxWidth(),
+            label = { Text("Mật khẩu (tối thiểu 8 ký tự)") }, singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         )
-        if (register) {
+        if (s.registerMode) {
+            Picker("Bạn là", ProviderRole.entries, s.role, { it.label }) { r -> r?.let { vm.onAction(AuthAction.Role(it)) } }
             Row(verticalAlignment = Alignment.Top) {
-                Checkbox(terms, { terms = it })
+                Checkbox(s.acceptTerms, { vm.onAction(AuthAction.AcceptTerms(it)) })
                 Text(TERMS_TEXT, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
             }
         }
-        ErrorText(error)
-        Button(
-            onClick = {
-                busy = true
-                error = null
-                scope.launch {
-                    try {
-                        if (register) api.register(email, password, name, terms) else api.login(email, password)
-                        onDone()
-                    } catch (e: Exception) {
-                        error = e.message
-                    } finally {
-                        busy = false
-                    }
-                }
-            },
-            enabled = !busy && email.isNotBlank() && password.isNotBlank() && (!register || (name.isNotBlank() && terms)),
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text(if (register) "Đăng ký" else "Đăng nhập") }
-        TextButton(onClick = { register = !register; error = null }) {
-            Text(if (register) "Đã có tài khoản? Đăng nhập" else "Chưa có tài khoản? Đăng ký")
+        ErrorText(s.error)
+        Button(onClick = { vm.onAction(AuthAction.Submit) }, enabled = s.canSubmit, modifier = Modifier.fillMaxWidth()) {
+            Text(if (s.registerMode) "Đăng ký" else "Đăng nhập")
+        }
+        TextButton(onClick = { vm.onAction(AuthAction.ToggleMode) }) {
+            Text(if (s.registerMode) "Đã có tài khoản? Đăng nhập" else "Chưa có tài khoản? Đăng ký")
         }
         ScamWarning()
-        if (BuildConfig.DEBUG) ServerUrlEditor(api)
+        if (BuildConfig.DEBUG) ServerUrlEditor(s.serverUrl) { vm.onAction(AuthAction.SaveServerUrl(it)) }
     }
 }
 
 /** Chỉ bản debug: đổi địa chỉ backend (127.0.0.1 qua adb reverse, IP LAN, hoặc tên miền). */
 @Composable
-private fun ServerUrlEditor(api: Api) {
+private fun ServerUrlEditor(current: String, onSave: (String) -> Unit) {
     var editing by remember { mutableStateOf(false) }
-    var url by remember { mutableStateOf(api.serverUrl) }
+    var url by remember(current) { mutableStateOf(current) }
     if (!editing) {
-        TextButton(onClick = { editing = true }) {
-            Text("Máy chủ: ${api.serverUrl}", style = MaterialTheme.typography.bodySmall)
-        }
+        TextButton(onClick = { editing = true }) { Text("Máy chủ: $current", style = MaterialTheme.typography.bodySmall) }
         return
     }
     OutlinedTextField(
@@ -118,7 +102,7 @@ private fun ServerUrlEditor(api: Api) {
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
     )
     Row {
-        TextButton(onClick = { api.setServerUrl(url); url = api.serverUrl; editing = false }) { Text("Lưu") }
-        TextButton(onClick = { url = api.serverUrl; editing = false }) { Text("Hủy") }
+        TextButton(onClick = { onSave(url); editing = false }) { Text("Lưu") }
+        TextButton(onClick = { url = current; editing = false }) { Text("Hủy") }
     }
 }

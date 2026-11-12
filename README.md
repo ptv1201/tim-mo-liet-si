@@ -1,53 +1,77 @@
 # Tìm mộ liệt sĩ
 
-Ứng dụng giúp thân nhân tìm mộ liệt sĩ: kết nối người đang tìm với người biết thông tin phần mộ. Hệ thống tự gợi ý các cặp có thể khớp, và **người kiểm duyệt** là người chốt trước khi bất kỳ ai nhận được thông báo.
+Ứng dụng giúp thân nhân tìm mộ liệt sĩ: kết nối người đang tìm với cựu chiến binh, nhân chứng và người quản lý nghĩa trang có thông tin phần mộ. Hệ thống chuẩn hóa dữ liệu (chính tả, tên địa danh đã đổi) và tự gợi ý các cặp có thể khớp. **Người kiểm duyệt** là người chốt trước khi thông tin vào kho tìm kiếm và trước khi bất kỳ ai nhận được thông báo.
 
-- `backend/`: Django + Django REST Framework, PostgreSQL (`pg_trgm`), trang kiểm duyệt dựng trên Django Admin.
-- `android/`: app Android viết bằng Kotlin + Jetpack Compose.
+- `backend/`: Django + Django REST Framework, PostgreSQL (`pg_trgm`), trang quản trị web dựng trên Django Admin.
+- `android/`: app Android viết bằng Kotlin + Jetpack Compose, theo **Clean Architecture + MVVM/MVI**.
 - `docker-compose.yml`: chạy toàn bộ trên một VPS (web, worker quét, Postgres, Caddy HTTPS).
+
+## Ai làm gì (theo file phân tích nghiệp vụ)
+
+| Vai trò | Trong app | Làm được gì |
+|---|---|---|
+| Thân nhân, cựu chiến binh, nhân chứng, người quản lý nghĩa trang, tình nguyện viên | Chọn khi đăng ký; sửa được trong Tài khoản | Đăng bài tìm mộ hoặc cung cấp thông tin (kèm di vật, lời kể vị trí chôn cất); bình luận, hỏi đáp; tìm kiếm; báo cáo; nhận thông báo khi có kết quả khớp |
+| **Kiểm duyệt viên** | Nút **🛡 Duyệt** trên màn hình chính; trang web `/admin/` | Duyệt bài **trước khi** vào kho tìm kiếm, hoặc trả về kèm lý do; xem xét cặp hệ thống gợi ý (tìm mộ ↔ thông tin mộ, **nghi trùng bản ghi**); gửi thông báo; xử lý báo cáo; xác minh bản ghi; thấy liên hệ riêng tư để làm trung gian kết nối |
+| **Quản trị viên** | Thêm nút **Người dùng** trong màn hình Kiểm duyệt | Mọi quyền của kiểm duyệt viên, cộng thêm cấp/thu quyền kiểm duyệt, khóa/mở khóa tài khoản đăng thông tin sai hoặc spam (người bị khóa bị đăng xuất ngay) |
+
+Luồng một bài đăng: người dùng gửi bài → **chờ kiểm duyệt** (chỉ tác giả thấy) → kiểm duyệt viên duyệt → bài hiện công khai và vào kho so khớp → worker tìm cặp khớp → kiểm duyệt viên xem so sánh từng trường → **Duyệt & gửi thông báo** → hai bên bấm "Đồng ý kết nối" → kiểm duyệt viên chuyển liên hệ. Khi tác giả sửa một bài đã duyệt, bài phải được duyệt lại.
+
+Tạo kiểm duyệt viên đầu tiên: dùng tài khoản quản trị (`createsuperuser` hoặc `admin@demo.vn`), vào app → 🛡 Duyệt → **Người dùng** → **Cấp quyền kiểm duyệt**.
+
+## Dữ liệu thật
+
+`crawl_data/lietsi_data.csv` gồm 9.694 bản ghi liệt sĩ do cựu chiến binh khai báo trên chinhsachquandoi.gov.vn. Thư mục này **không được đưa lên git** vì chứa số điện thoại và địa chỉ của người cung cấp.
+
+```bash
+cd backend
+.venv/Scripts/python manage.py import_lietsi_ccb ../crawl_data/lietsi_data.csv   # chạy lại được, không nhân đôi
+.venv/Scripts/python manage.py run_matching --full                              # chuẩn hóa + so khớp, ~4 phút
+```
+
+Khi nhập, mỗi bản ghi lưu kèm **nguồn gốc dữ kiện**: nội dung gốc, đường dẫn bản gốc, người cung cấp và vai trò, đơn vị tiếp nhận, thời điểm thu thập, trạng thái xác minh. Tên được làm sạch (bỏ `' Liệt sĩ:`, `Đ/c`, dấu phẩy thừa…), còn bản gốc vẫn xem được trong mục "Xem nội dung gốc". Cột `DonVi` là đơn vị *tiếp nhận* thông tin (Bộ CHQS tỉnh) chứ không phải đơn vị chiến đấu, nên không dùng để so khớp đơn vị. Điện thoại và địa chỉ người cung cấp chỉ kiểm duyệt viên thấy.
+
+Kết quả trên dữ liệu thật:
+- Khoảng **1.470 cặp nghi trùng**: cùng tên, cùng quê, năm hy sinh lệch tối đa 1 năm; khoảng 2/3 là cùng một người khai báo hai lần. Theo yêu cầu nghiệp vụ, kiểm duyệt viên phải xác nhận trước khi gộp.
+- **So khớp theo tỉnh cũ trước, tỉnh mới sau.** Dữ liệu liệt sĩ ghi quê theo tên thời đó, nên "Thái Bình" và "Hưng Yên" (từ 2025 đều thuộc Hưng Yên) bị coi là khác nơi, còn "Hà Nam Ninh" thì khớp với "Nam Định".
+
+Muốn bỏ dữ liệu mẫu (bài/bản ghi giả do `seed_demo` tạo) khỏi cơ sở dữ liệu: `manage.py seed_demo --remove`.
 
 ## Tính năng
 
 | Nhóm | Có trong bản này |
 |---|---|
-| Tài khoản | Đăng ký bằng email (bắt buộc đồng ý điều khoản dữ liệu cá nhân), đăng nhập, đăng xuất, xóa tài khoản kèm toàn bộ dữ liệu |
-| Bài đăng | Hai loại form: *thân nhân tìm mộ* và *cung cấp thông tin mộ*. Chỉ bắt buộc vài trường, còn lại tùy chọn. Ảnh đính kèm, đánh dấu "đã tìm thấy" |
-| Tìm kiếm | Gõ không dấu; lọc theo loại bài, tỉnh (tên tỉnh cũ vẫn khớp với tỉnh sau sáp nhập 2025), đơn vị, năm. Trên Postgres xếp hạng bằng trigram |
-| Cộng đồng | Bình luận, trả lời, thông báo khi có bình luận hoặc phản hồi, báo cáo vi phạm, chặn người dùng |
+| Tài khoản | Đăng ký bằng email kèm vai trò (bắt buộc đồng ý điều khoản dữ liệu cá nhân theo Nghị định 13/2023), đăng xuất, xóa tài khoản kèm toàn bộ dữ liệu |
+| Bài đăng | Form theo mục đích (tìm mộ / cung cấp thông tin) và vai trò; có cấp bậc, chức vụ, ngày nhập ngũ, lý do hy sinh, **di vật**, **lời kể vị trí chôn cất**, liên hệ riêng tư; ảnh đính kèm |
+| Tìm kiếm | Gộp bài người dùng và bản ghi chính thống; lọc **Chính thống / Người dùng cung cấp / Tất cả**, theo tỉnh (34 tỉnh mới, tên cũ vẫn khớp) và vai trò người cung cấp; tìm cả trong di vật và lời kể; gõ không dấu; **xem bản gốc** |
+| Cộng đồng | Bình luận, trả lời, hỏi đáp dưới bài; thông báo; báo cáo vi phạm; chặn người dùng |
 | Chống lừa đảo | Tự gắn cờ các từ khóa như "chuyển khoản", "đặt cọc", "phí"…; cảnh báo hiển thị khắp app |
-| So khớp | Trích xuất tăng dần → tìm ứng viên qua chỉ mục → chấm điểm bằng code → lưu cặp. Có bộ nhớ đệm theo băm nội dung (xem bên dưới) |
-| Kiểm duyệt | Màn hình so sánh hai bên, tô màu từng trường; nút Duyệt / Gửi thông báo / Từ chối; gom các bài thành **hồ sơ liệt sĩ** (case); nhật ký thao tác |
-| Kết nối liên hệ | Số điện thoại không bao giờ công khai. Hai bên bấm "Đồng ý kết nối" thì admin mới chuyển liên hệ |
-| LLM (tùy chọn) | DeepSeek chỉ dùng để trích xuất văn bản tự do và nhận xét các cặp sát ngưỡng. Văn bản được che số điện thoại, email, địa chỉ, số tài khoản trước khi gửi |
+| So khớp | Trích xuất tăng dần → tìm ứng viên qua chỉ mục → chấm điểm bằng code → lưu cặp, có bộ nhớ đệm; phát hiện bản ghi trùng |
+| Kiểm duyệt | Trong app và trên web: duyệt bài, so sánh hai bên từng trường, gom thành **hồ sơ liệt sĩ** (case), nhật ký mọi thao tác |
+| LLM (tùy chọn) | DeepSeek chỉ dùng để trích xuất văn bản tự do và nhận xét cặp sát ngưỡng; dữ liệu cá nhân được che trước khi gửi |
 
-## Thiết kế so khớp
+## Kiến trúc app Android (Clean Architecture + MVVM/MVI)
 
 ```
-Bài/bình luận mới hoặc vừa sửa ──► Extraction (mỗi nội dung một lần, theo content_hash + extractor_version)
-                                       │
-                                       ▼
-                              MatchItem (khóa chuẩn hóa: tên bỏ dấu, tỉnh hiện hành, đơn vị E24/F304, năm…)
-                                       │ version thay đổi → dirty
-                                       ▼
-                 Tìm ứng viên qua chỉ mục (cùng tên / cùng tỉnh ± 2 năm sinh / trigram trên Postgres)
-                                       │
-                                       ▼
-                 Chấm điểm 0-100 (scoring.py) → MatchPair (item_a < item_b, lưu version hai bên)
-                                       │ ≥ ngưỡng
-                                       ▼
-                      Hàng chờ duyệt → Duyệt → gom vào Case → Gửi thông báo
+app/src/main/java/vn/timmolietsi/app/
+├── domain/                 Kotlin thuần, KHÔNG phụ thuộc Android
+│   ├── model/              Post, MartyrRecord, MatchReview, ProviderRole, SystemRole…
+│   ├── repository/         interface: AuthRepository, PostRepository, SearchRepository, ModerationRepository…
+│   └── usecase/            luật nghiệp vụ: SavePostUseCase (kiểm tra form), ReviewPostUseCase (từ chối phải có lý do),
+│                           ManageUserUseCase (khóa phải có lý do), LoginUseCase, RegisterUseCase, SearchUseCase…
+├── data/                   hiện thực tầng domain
+│   ├── remote/             HttpClient (REST), Mappers (JSON ↔ model domain)
+│   ├── local/              SessionStore (token, địa chỉ máy chủ)
+│   └── repository/         *RepositoryImpl
+├── di/AppContainer.kt      nối data → domain (DI thủ công, đổi sang Hilt chỉ cần sửa file này)
+└── presentation/           MVVM theo luồng một chiều (MVI)
+    ├── common/MviViewModel State (bất biến) + Action (UI gửi vào) + Effect (sự kiện một lần ra UI)
+    ├── auth/ search/ record/ post/ notifications/ profile/
+    ├── moderation/         màn hình kiểm duyệt, xem xét cặp khớp
+    ├── admin/              quản trị người dùng
+    └── navigation/
 ```
 
-Quy tắc dùng lại kết quả:
-
-- Cặp đã chấm và cả hai bên không đổi: bỏ qua, không gọi LLM lại.
-- Cặp **đã từ chối**: không đề xuất lại, trừ khi điểm tăng ít nhất 10 và vượt ngưỡng.
-- Cặp **đã duyệt hoặc đã gửi thông báo**: giữ nguyên, không bao giờ gửi lần hai.
-- Thông tin trong bình luận (ví dụ "bác thuộc E95") được bổ sung vào hồ sơ của bài, nên bài cũ có thể tự khớp khi có thông tin mới.
-- Bài thuộc một case được so bằng hồ sơ gộp của cả case.
-- Ban đêm có một lượt quét lại các bài còn mở với ngưỡng thấp hơn.
-
-Trọng số điểm: tên 35, tỉnh 15, năm sinh 10, năm hy sinh 10, đơn vị 10, huyện 5, xã 5, cha mẹ 5, nghĩa trang 5. Trường mà một bên không có thì không tính. Điểm bị chặn khi tên khác nhau, khi chỉ trùng mỗi tên, và bị giảm khi khác tỉnh hoặc lệch năm sinh. Chỉnh trong `backend/matching/scoring.py`.
+Phụ thuộc chỉ đi một chiều: `presentation → domain ← data`. Mỗi màn hình có một ViewModel kế thừa `MviViewModel<State, Action, Effect>`. Màn hình chỉ vẽ theo `state` và gửi `onAction(...)`; điều hướng hay thông báo ngắn đi qua `effects`. Test (`app/src/test`) chạy bằng JUnit thuần với repository giả, không cần máy ảo: 8 test use case và 6 test ViewModel.
 
 ## Chạy thử trên máy (Windows)
 
@@ -55,34 +79,27 @@ Trọng số điểm: tên 35, tỉnh 15, năm sinh 10, năm hy sinh 10, đơn v
 cd backend
 python -m venv .venv
 .venv/Scripts/python -m pip install -r requirements.txt
-set PYTHONUTF8=1
 .venv/Scripts/python manage.py migrate
 .venv/Scripts/python manage.py seed_demo
 .venv/Scripts/python manage.py runserver
 ```
 
-- Trang kiểm duyệt: http://127.0.0.1:8000/admin/. Đăng nhập bằng tài khoản `admin@demo.vn`; mật khẩu được `seed_demo` in ra màn hình ở lần chạy đầu.
-- Quên hoặc chưa thấy mật khẩu: `.venv/Scripts/python manage.py seed_demo --reset-admin-password` sẽ đặt mật khẩu mới và in ra. Muốn tạo tài khoản kiểm duyệt của riêng bạn: `.venv/Scripts/python manage.py createsuperuser`.
-- API: http://127.0.0.1:8000/api/
-- Chạy một lượt quét so khớp: `.venv/Scripts/python manage.py run_matching`
-- Chạy test: `.venv/Scripts/python manage.py test tests`
-
-`manage.py` tự chuyển console sang UTF-8 để in được tiếng Việt trên Windows.
+- Trang quản trị web: http://127.0.0.1:8000/admin/. Tài khoản `admin@demo.vn`, mật khẩu do `seed_demo` in ra ở lần đầu; lấy mật khẩu mới bằng `seed_demo --reset-admin-password`, hoặc tạo tài khoản riêng bằng `createsuperuser`.
+- Quét so khớp: `manage.py run_matching` (worker trên VPS tự chạy mỗi 15 phút).
+- Test backend: `manage.py test tests` (39 test).
 
 ### App Android
 
-1. Mở thư mục `android/` bằng Android Studio. **Lưu ý:** Android Gradle Plugin không build được nếu đường dẫn chứa ký tự có dấu (ví dụ "nhất định thành công"). Hãy clone repo vào một thư mục không dấu, chẳng hạn `C:\code\tim-mo-liet-si`.
-2. Chạy backend (`manage.py runserver`), rồi nối cổng từ máy ảo/điện thoại về máy tính:
+1. Mở `android/` bằng Android Studio. Đường dẫn có dấu đã được cho phép (`android.overridePathCheck=true`). **Riêng unit test** chỉ chạy được khi project nằm ở thư mục không dấu, do trình chạy test trên Windows không đọc được đường dẫn có dấu; ví dụ clone vào `C:\code\tim-mo-liet-si`.
+2. Chạy backend, rồi nối cổng từ máy ảo/điện thoại về máy tính (chạy lại mỗi khi khởi động lại máy ảo):
 
    ```bash
    adb reverse tcp:8000 tcp:8000
    ```
 
-   Bản debug gọi `http://127.0.0.1:8000/api/`. Cách này dùng được cho máy ảo Android Studio, LDPlayer và điện thoại cắm cáp. Lệnh trên cần chạy lại mỗi khi khởi động lại máy ảo hoặc cắm lại cáp.
-3. Muốn dùng địa chỉ khác (IP LAN như `http://192.168.1.49:8000/api/`, khi đó chạy `runserver 0.0.0.0:8000`): bấm dòng "Máy chủ: …" ở cuối màn hình đăng nhập (chỉ có trong bản debug).
-4. Bản release chỉ gọi HTTPS tới `https://timmolietsi.vn/api/`. Sửa `API_BASE_URL` trong `android/app/build.gradle.kts` thành tên miền thật.
+3. Bản debug gọi `http://127.0.0.1:8000/api/`. Muốn đổi sang IP LAN (`runserver 0.0.0.0:8000`) thì bấm dòng "Máy chủ: …" ở cuối màn hình đăng nhập. Bản release chỉ gọi HTTPS; sửa `API_BASE_URL` trong `android/app/build.gradle.kts`.
 
-**App chỉ hiện màn hình trắng, logcat trống?** Thường là do máy ảo chứ không phải app. LDPlayer đôi khi bị treo phần tạo process mới: mọi app mở lên đều trắng, và `adb shell "ps -A | grep timmo"` không thấy process nào. Khởi động lại máy ảo là hết.
+**Màn hình trắng, logcat trống?** Trường hợp này do máy ảo chứ không phải app: LDPlayer đôi khi bị treo phần tạo process, và `adb shell "ps -A | grep timmo"` không thấy process nào. Khởi động lại máy ảo là hết. Lần mở đầu tiên sau khi cài bản debug có thể mất 10–15 giây.
 
 ## Triển khai lên VPS
 
@@ -92,15 +109,11 @@ docker compose up -d --build
 docker compose exec web python manage.py createsuperuser
 ```
 
-- Caddy tự xin chứng chỉ HTTPS khi DNS của `DOMAIN` đã trỏ về VPS.
-- Worker quét mỗi 15 phút và quét lại lúc 2 giờ sáng.
-- Sao lưu: thêm `deploy/backup.sh` vào crontab; nếu đã cấu hình `rclone` thì bản sao lưu được đẩy lên Cloudflare R2/S3.
-- Nhập dữ liệu đối chiếu (chỉ dùng dữ liệu bạn có quyền sử dụng): `docker compose exec web python manage.py import_records file.csv --source "Tên nguồn"`
+Caddy tự xin chứng chỉ HTTPS. Worker quét mỗi 15 phút và quét lại lúc 2 giờ sáng. Sao lưu bằng `deploy/backup.sh` qua crontab. Dữ liệu thật phải được chép lên VPS bằng tay (không có trong git), sau đó chạy `import_lietsi_ccb`.
 
 ## Chưa làm trong bản này
 
-- **Thông báo đẩy FCM trên Android.** Backend đã gửi được qua FCM khi đặt `FCM_CREDENTIALS_FILE`. App hiện lấy thông báo bằng API (biểu tượng chuông). Để có thông báo đẩy, cần tạo dự án Firebase, thêm `google-services.json` cùng thư viện `firebase-messaging`, rồi gửi `fcm_token` lên `PATCH /api/me/`.
+- Thông báo đẩy FCM trên Android (backend đã sẵn sàng; app đang lấy thông báo qua API). Cần tạo dự án Firebase và thêm `google-services.json`.
 - Đăng nhập bằng Google hoặc OTP số điện thoại.
-- Lưu ảnh trên R2/S3: hiện ảnh được lưu trên đĩa VPS (volume `media`).
-- Nguồn dữ liệu liệt sĩ chính thức: cần làm rõ nguồn và quyền sử dụng trước khi nhập.
-- Đo độ chính xác của so khớp trên dữ liệu thật để tinh chỉnh trọng số và ngưỡng.
+- Quy trình xác minh với cơ quan nhà nước, ADN: nằm ngoài phạm vi hệ thống, đúng như file phân tích.
+- Đo độ chính xác so khớp trên dữ liệu đã được kiểm duyệt viên duyệt, để tinh chỉnh trọng số và ngưỡng.

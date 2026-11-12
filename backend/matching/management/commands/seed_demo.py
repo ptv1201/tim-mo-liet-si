@@ -14,6 +14,8 @@ from matching import pipeline
 from matching.models import MartyrRecord
 
 User = get_user_model()
+DEMO_USERS = ["thannhan@demo.vn", "tinhnguyen@demo.vn"]
+DEMO_SOURCE = "Dữ liệu mẫu"
 
 
 def _user(email, name, staff=False, password=None):
@@ -33,8 +35,19 @@ class Command(BaseCommand):
             "--reset-admin-password", action="store_true",
             help="Đặt mật khẩu mới cho admin@demo.vn và in ra màn hình",
         )
+        parser.add_argument(
+            "--remove", action="store_true",
+            help="Xóa bài, người dùng và bản ghi MẪU (giữ admin@demo.vn và toàn bộ dữ liệu thật)",
+        )
 
     def handle(self, *args, **opts):
+        if opts["remove"]:
+            users = User.objects.filter(username__in=DEMO_USERS)
+            n_posts = Post.objects.filter(author__in=users).count()
+            n_rec, _ = MartyrRecord.objects.filter(source=DEMO_SOURCE).delete()
+            users.delete()  # bài, bình luận, thông báo của họ bị xóa theo
+            self.stdout.write(self.style.SUCCESS(f"Đã xóa {n_posts} bài mẫu, {len(DEMO_USERS)} người dùng mẫu và bản ghi mẫu."))
+            return
         pw = secrets.token_urlsafe(9)
         admin, created = _user("admin@demo.vn", "Quản trị", staff=True, password=pw)
         if not created and opts["reset_admin_password"]:
@@ -52,25 +65,25 @@ class Command(BaseCommand):
             self.stdout.write("Đã có dữ liệu mẫu.")
             return
         Post.objects.create(
-            author=a, kind="seeking", title="Tìm mộ bác Nguyễn Văn An, quê Hải Hậu, Nam Định",
+            review_status="approved", author=a, kind="seeking", title="Tìm mộ bác Nguyễn Văn An, quê Hải Hậu, Nam Định",
             body="Bác tôi nhập ngũ năm 1968, thư cuối gửi về năm 1971 từ chiến trường Quảng Trị.",
             martyr_name="Nguyễn Văn An", aliases="An Nguyễn", birth_year=1950, enlist_year=1968, death_year=1972,
             hometown_commune="Hải Anh", hometown_district="Hải Hậu", hometown_province="Nam Định",
             father_name="Nguyễn Văn Bảy", unit="Trung đoàn 24, Sư đoàn 304", death_place="Quảng Trị",
         )
         give = Post.objects.create(
-            author=b, kind="providing", title="Ảnh bia mộ tại Nghĩa trang Trường Sơn, khu tỉnh Nam Hà",
+            review_status="approved", author=b, kind="providing", title="Ảnh bia mộ tại Nghĩa trang Trường Sơn, khu tỉnh Nam Hà",
             body="Bia ghi: Liệt sĩ Nguyễn Văn An, sinh năm 1951, quê Hải Hậu, Hà Nam Ninh, đơn vị E24, hy sinh 1972.",
             cemetery="Nghĩa trang Liệt sĩ Quốc gia Trường Sơn", grave_location="Khu Nam Hà, hàng 4, mộ số 12",
             inscription="Liệt sĩ Nguyễn Văn An – SN 1951 – Hải Hậu – HS 1972",
         )
         Post.objects.create(
-            author=a, kind="seeking", title="Tìm thông tin liệt sĩ Trần Văn Bình",
+            review_status="approved", author=a, kind="seeking", title="Tìm thông tin liệt sĩ Trần Văn Bình",
             martyr_name="Trần Văn Bình", birth_year=1949, hometown_province="Thái Bình", unit="E95",
         )
         Comment.objects.create(post=give, author=a, body="Xin cảm ơn nhóm, gia đình sẽ liên hệ qua ban quản trị.")
         Post.objects.create(
-            author=b, kind="providing", title="Mộ cần tìm thân nhân – cần chuyển khoản phí",
+            review_status="approved", author=b, kind="providing", title="Mộ cần tìm thân nhân – cần chuyển khoản phí",
             body="Tôi biết mộ, chuyển khoản 2 triệu đặt cọc sẽ chỉ chỗ.", martyr_name="Lê Văn Tâm",
         )
         MartyrRecord.objects.get_or_create(

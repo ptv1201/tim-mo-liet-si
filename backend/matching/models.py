@@ -71,7 +71,7 @@ class MartyrRecord(models.Model):
         return f"{self.full_name} ({self.source})"
 
     SEARCH_FIELDS = ("full_name", "aliases", "hometown", "unit", "rank", "position", "death_place",
-                     "death_reason", "cemetery", "grave_location", "relics", "burial_story", "provider_name")
+                     "death_reason", "cemetery", "grave_location", "relics", "burial_story")
 
     def save(self, *args, **kwargs):
         from .normalize import norm

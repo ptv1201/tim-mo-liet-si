@@ -39,8 +39,12 @@ def apply_text_query(qs, q: str, default_order: str):
     if not q:
         return qs.order_by(default_order)
     for token in q.split()[:8]:
-        qs = qs.filter(search_text__contains=token)
+        # Khớp từ đầu một từ: "hoat" khớp "Hoạt" nhưng không khớp "Thoát"
+        qs = qs.filter(search_text__contains=" " + token)
+    # Ưu tiên kết quả mà cụm từ tìm nằm ở đầu (họ tên với bản ghi, tiêu đề với bài đăng)
+    from django.db.models import Case, IntegerField, Value, When
+    head = Case(When(search_text__startswith=" " + q, then=Value(0)), default=Value(1), output_field=IntegerField())
     if settings.IS_POSTGRES:
         from django.contrib.postgres.search import TrigramSimilarity
-        return qs.annotate(sim=TrigramSimilarity("search_text", q)).order_by("-sim", default_order)
-    return qs.order_by(default_order)
+        return qs.annotate(head=head, sim=TrigramSimilarity("search_text", q)).order_by("head", "-sim", default_order)
+    return qs.annotate(head=head).order_by("head", default_order)
