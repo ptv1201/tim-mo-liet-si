@@ -29,6 +29,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import vn.timmolietsi.app.BuildConfig
 import vn.timmolietsi.app.data.Api
 
 const val TERMS_TEXT =
@@ -96,5 +97,28 @@ fun AuthScreen(api: Api, onDone: () -> Unit) {
             Text(if (register) "Đã có tài khoản? Đăng nhập" else "Chưa có tài khoản? Đăng ký")
         }
         ScamWarning()
+        if (BuildConfig.DEBUG) ServerUrlEditor(api)
+    }
+}
+
+/** Chỉ bản debug: đổi địa chỉ backend (127.0.0.1 qua adb reverse, IP LAN, hoặc tên miền). */
+@Composable
+private fun ServerUrlEditor(api: Api) {
+    var editing by remember { mutableStateOf(false) }
+    var url by remember { mutableStateOf(api.serverUrl) }
+    if (!editing) {
+        TextButton(onClick = { editing = true }) {
+            Text("Máy chủ: ${api.serverUrl}", style = MaterialTheme.typography.bodySmall)
+        }
+        return
+    }
+    OutlinedTextField(
+        url, { url = it.trim() }, Modifier.fillMaxWidth(), singleLine = true,
+        label = { Text("Địa chỉ API (VD: http://192.168.1.49:8000/api/)") },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+    )
+    Row {
+        TextButton(onClick = { api.setServerUrl(url); url = api.serverUrl; editing = false }) { Text("Lưu") }
+        TextButton(onClick = { url = api.serverUrl; editing = false }) { Text("Hủy") }
     }
 }

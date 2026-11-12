@@ -61,18 +61,28 @@ set PYTHONUTF8=1
 .venv/Scripts/python manage.py runserver
 ```
 
-- Trang kiểm duyệt: http://127.0.0.1:8000/admin/. Đăng nhập bằng tài khoản `admin@demo.vn`; mật khẩu được `seed_demo` in ra màn hình.
+- Trang kiểm duyệt: http://127.0.0.1:8000/admin/. Đăng nhập bằng tài khoản `admin@demo.vn`; mật khẩu được `seed_demo` in ra màn hình ở lần chạy đầu.
+- Quên hoặc chưa thấy mật khẩu: `.venv/Scripts/python manage.py seed_demo --reset-admin-password` sẽ đặt mật khẩu mới và in ra. Muốn tạo tài khoản kiểm duyệt của riêng bạn: `.venv/Scripts/python manage.py createsuperuser`.
 - API: http://127.0.0.1:8000/api/
 - Chạy một lượt quét so khớp: `.venv/Scripts/python manage.py run_matching`
 - Chạy test: `.venv/Scripts/python manage.py test tests`
 
-Biến `PYTHONUTF8=1` giúp console Windows in được tiếng Việt.
+`manage.py` tự chuyển console sang UTF-8 để in được tiếng Việt trên Windows.
 
 ### App Android
 
 1. Mở thư mục `android/` bằng Android Studio. **Lưu ý:** Android Gradle Plugin không build được nếu đường dẫn chứa ký tự có dấu (ví dụ "nhất định thành công"). Hãy clone repo vào một thư mục không dấu, chẳng hạn `C:\code\tim-mo-liet-si`.
-2. Bản debug gọi `http://10.0.2.2:8000/api/`, tức là backend đang chạy trên máy tính, nhìn từ máy ảo Android.
-3. Bản release gọi `https://timmolietsi.vn/api/`. Sửa `API_BASE_URL` trong `android/app/build.gradle.kts` thành tên miền thật.
+2. Chạy backend (`manage.py runserver`), rồi nối cổng từ máy ảo/điện thoại về máy tính:
+
+   ```bash
+   adb reverse tcp:8000 tcp:8000
+   ```
+
+   Bản debug gọi `http://127.0.0.1:8000/api/`. Cách này dùng được cho máy ảo Android Studio, LDPlayer và điện thoại cắm cáp. Lệnh trên cần chạy lại mỗi khi khởi động lại máy ảo hoặc cắm lại cáp.
+3. Muốn dùng địa chỉ khác (IP LAN như `http://192.168.1.49:8000/api/`, khi đó chạy `runserver 0.0.0.0:8000`): bấm dòng "Máy chủ: …" ở cuối màn hình đăng nhập (chỉ có trong bản debug).
+4. Bản release chỉ gọi HTTPS tới `https://timmolietsi.vn/api/`. Sửa `API_BASE_URL` trong `android/app/build.gradle.kts` thành tên miền thật.
+
+**App chỉ hiện màn hình trắng, logcat trống?** Thường là do máy ảo chứ không phải app. LDPlayer đôi khi bị treo phần tạo process mới: mọi app mở lên đều trắng, và `adb shell "ps -A | grep timmo"` không thấy process nào. Khởi động lại máy ảo là hết.
 
 ## Triển khai lên VPS
 

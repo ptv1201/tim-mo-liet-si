@@ -7,7 +7,6 @@ android {
     namespace = "vn.timmolietsi.app"
     compileSdk {
         version = release(37) {
-            minorApiLevel = 1
         }
     }
 
@@ -17,8 +16,10 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
-        // Máy ảo Android gọi backend trên máy tính qua 10.0.2.2
-        buildConfigField("String", "API_BASE_URL", "\"http://10.0.2.2:8000/api/\"")
+        // Bản debug gọi backend trên máy tính qua `adb reverse tcp:8000 tcp:8000`
+        // (dùng được cho máy ảo Android Studio, LDPlayer và điện thoại cắm cáp).
+        // Có thể đổi địa chỉ ngay trong app ở màn hình đăng nhập.
+        buildConfigField("String", "API_BASE_URL", "\"http://127.0.0.1:8000/api/\"")
     }
 
     buildTypes {

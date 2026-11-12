@@ -19,13 +19,22 @@ class Session(context: Context) {
     var token: String?
         get() = prefs.getString("token", null)
         set(v) = prefs.edit().apply { if (v == null) remove("token") else putString("token", v) }.apply()
+
+    /** Địa chỉ API; bản debug cho phép đổi ở màn hình đăng nhập. Luôn kết thúc bằng "/". */
+    var baseUrl: String
+        get() = prefs.getString("base_url", null)?.takeIf { BuildConfig.DEBUG } ?: BuildConfig.API_BASE_URL
+        set(v) {
+            val url = v.trim().let { if (it.endsWith("/")) it else "$it/" }
+            prefs.edit().putString("base_url", url).apply()
+        }
 }
 
 /**
  * Gọi REST API của backend Django bằng HttpURLConnection + org.json (có sẵn trong Android).
  * Mọi hàm là suspend và chạy trên Dispatchers.IO.
  */
-class Api(private val session: Session, private val baseUrl: String = BuildConfig.API_BASE_URL) {
+class Api(private val session: Session) {
+    private val baseUrl: String get() = session.baseUrl
 
     private suspend fun request(method: String, path: String, body: JSONObject? = null): String =
         withContext(Dispatchers.IO) {
@@ -49,11 +58,14 @@ class Api(private val session: Session, private val baseUrl: String = BuildConfi
             } catch (e: ApiException) {
                 throw e
             } catch (e: IOException) {
-                throw ApiException("Không kết nối được máy chủ. Kiểm tra mạng và thử lại.")
+                throw ApiException("Không kết nối được máy chủ ($baseUrl). Kiểm tra mạng và thử lại.")
             } finally {
                 conn.disconnect()
             }
         }
+
+    val serverUrl: String get() = baseUrl
+    fun setServerUrl(url: String) { session.baseUrl = url }
 
     /** Gom thông báo lỗi kiểu DRF ({"field": ["..."]} hoặc {"detail": "..."}) thành một chuỗi. */
     private fun errorMessage(text: String, code: Int): String {

@@ -28,11 +28,24 @@ def _user(email, name, staff=False, password=None):
 class Command(BaseCommand):
     help = "Tạo dữ liệu mẫu"
 
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--reset-admin-password", action="store_true",
+            help="Đặt mật khẩu mới cho admin@demo.vn và in ra màn hình",
+        )
+
     def handle(self, *args, **opts):
         pw = secrets.token_urlsafe(9)
         admin, created = _user("admin@demo.vn", "Quản trị", staff=True, password=pw)
+        if not created and opts["reset_admin_password"]:
+            admin.set_password(pw)
+            admin.is_staff = admin.is_superuser = admin.is_active = True
+            admin.save()
+            created = True
         if created:
-            self.stdout.write(self.style.WARNING(f"Admin mẫu: admin@demo.vn / {pw}"))
+            self.stdout.write(self.style.WARNING(f"Tài khoản kiểm duyệt: admin@demo.vn / mật khẩu: {pw}"))
+        else:
+            self.stdout.write("Admin mẫu đã tồn tại. Chạy lại với --reset-admin-password để lấy mật khẩu mới.")
         a, _ = _user("thannhan@demo.vn", "Gia đình bác An", password="demo-matkhau-1")
         b, _ = _user("tinhnguyen@demo.vn", "Nhóm tình nguyện Trường Sơn", password="demo-matkhau-2")
         if Post.objects.filter(author=a).exists():
