@@ -1,0 +1,423 @@
+"""API cho kiểm duyệt viên và quản trị viên (dùng trong app Android), cùng API tìm kiếm hợp nhất.
+
+Kiểm duyệt viên:
+  GET  /api/mod/summary/                      số việc đang chờ
+  GET  /api/mod/posts/?status=pending         bài chờ duyệt (kèm liên hệ riêng tư)
+  POST /api/mod/posts/{id}/review/            {"action": "approve"|"reject", "note": "..."}
+  GET  /api/mod/matches/?status=pending       cặp hệ thống gợi ý trùng/liên quan
+  GET  /api/mod/matches/{id}/                 so sánh hai bên từng trường
+  POST /api/mod/matches/{id}/act/             {"action": "approve"|"approve_notify"|"notify"|"reject"|"contact_shared"}
+  GET  /api/mod/reports/?status=open          báo cáo vi phạm
+  POST /api/mod/reports/{id}/resolve/         {"action": "hide"|"dismiss"}
+  POST /api/mod/records/{id}/verify/          {"status": "verified"|"disputed"|"unverified", "note": "..."}
+Quản trị viên:
+  GET  /api/admin/users/?q=...                tìm người dùng
+  POST /api/admin/users/{id}/act/             {"action": "make_moderator"|"remove_moderator"|"lock"|"unlock"}
+Công khai:
+  GET  /api/records/  /api/records/{id}/      bản ghi liệt sĩ (không lộ liên hệ người cung cấp)
+  GET  /api/search/?q=&source=all|official|community&province=&year=&provider_role=
+"""
+from django.contrib.auth import get_user_model
+from django.db.models import Count, Q
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework import mixins, permissions, serializers, status, viewsets
+from rest_framework.authtoken.models import Token
+from rest_framework.decorators import action, api_view, permission_classes
+from rest_framework.response import Response
+
+from matching.models import MartyrRecord, MatchPair
+from matching.presenters import compare_rows, pair_kind, side
+from matching.services import (
+    ModerationError, approve, log_action, mark_contact_shared, reject, send_notification,
+)
+
+from .models import Comment, Notification, Post, ProviderRole, Report, ReviewStatus
+from .notify import notify
+from .roles import IsAdmin, IsModerator, role_of, set_moderator
+from .search import apply_filters, apply_text_query
+from .serializers import PostSerializer
+
+User = get_user_model()
+
+
+def _bad(msg):
+    return Response({"detail": msg}, status=status.HTTP_400_BAD_REQUEST)
+
+
+# --- Bản ghi liệt sĩ (công khai) ---------------------------------------------
+PRIVATE_RAW_KEYS = {"NguoiCungCap_DienThoai", "NguoiCungCap_DiaChi"}
+
+
+class RecordSerializer(serializers.ModelSerializer):
+    source_kind_label = serializers.CharField(source="get_source_kind_display", read_only=True)
+    verification_label = serializers.CharField(source="get_verification_display", read_only=True)
+    provider_role_label = serializers.SerializerMethodField()
+    original = serializers.SerializerMethodField(help_text="Nội dung gốc, đã bỏ liên hệ riêng tư")
+
+    class Meta:
+        model = MartyrRecord
+        exclude = ["search_text", "provider_phone", "provider_address", "raw", "verified_by"]
+
+    def get_provider_role_label(self, obj):
+        return ProviderRole(obj.provider_role).label if obj.provider_role in ProviderRole.values else obj.provider_role
+
+    def get_original(self, obj):
+        return {k: v for k, v in (obj.raw or {}).items() if k not in PRIVATE_RAW_KEYS}
+
+
+class ModRecordSerializer(RecordSerializer):
+    class Meta(RecordSerializer.Meta):
+        exclude = ["search_text", "verified_by"]
+
+
+def _records_qs(params):
+    qs = MartyrRecord.objects.all()
+    if params.get("source_kind"):
+        qs = qs.filter(source_kind=params["source_kind"])
+    if params.get("provider_role"):
+        qs = qs.filter(provider_role=params["provider_role"])
+    if params.get("verification"):
+        qs = qs.filter(verification=params["verification"])
+    qs = apply_filters(qs, params)
+    return apply_text_query(qs, params.get("q", ""), "full_name")
+
+
+class RecordViewSet(viewsets.ReadOnlyModelViewSet):
+    permission_classes = [permissions.AllowAny]
+
+    def get_serializer_class(self):
+        return ModRecordSerializer if IsModerator().has_permission(self.request, self) else RecordSerializer
+
+    def get_queryset(self):
+        return _records_qs(self.request.query_params)
+
+    @action(detail=True, methods=["post"], permission_classes=[IsModerator])
+    def verify(self, request, pk=None):
+        rec = self.get_object()
+        st = request.data.get("status")
+        if st not in MartyrRecord.Verification.values:
+            return _bad("Trạng thái xác minh không hợp lệ.")
+        rec.verification = st
+        rec.verified_by = request.user
+        rec.verification_note = (request.data.get("note") or "")[:500]
+        rec.save(update_fields=["verification", "verified_by", "verification_note", "updated_at"])
+        log_action(request.user, "record_verify", rec, status=st, note=rec.verification_note)
+        return Response(ModRecordSerializer(rec).data)
+
+
+# --- Tìm kiếm hợp nhất: bài người dùng cung cấp + bản ghi chính thống --------
+@api_view(["GET"])
+@permission_classes([permissions.AllowAny])
+def search(request):
+    p = request.query_params
+    source = p.get("source", "all")
+    try:
+        page = max(1, int(p.get("page", 1)))
+    except ValueError:
+        page = 1
+    size = 20
+    posts = Post.objects.none()
+    records = MartyrRecord.objects.none()
+    if source in ("all", "community"):
+        posts = Post.objects.filter(review_status=ReviewStatus.APPROVED).exclude(status=Post.Status.HIDDEN)
+        if p.get("provider_role"):
+            posts = posts.filter(poster_role=p["provider_role"])
+        posts = apply_text_query(apply_filters(posts, p, ("birth_year", "death_year", "enlist_year")),
+                                 p.get("q", ""), "-created_at").select_related("author__profile")
+        posts = posts.annotate(comment_count=Count("comments", filter=Q(comments__is_hidden=False)))
+    if source in ("all", "official"):
+        records = _records_qs(p)
+        if source == "official":
+            records = records.filter(source_kind=MartyrRecord.SourceKind.OFFICIAL)
+    n_posts, n_records = posts.count(), records.count()
+    start, end = (page - 1) * size, page * size
+    results = []
+    # Phân trang trên hợp của hai danh sách: bài đăng trước, bản ghi sau
+    if start < n_posts:
+        for post in posts[start:min(end, n_posts)]:
+            results.append({"type": "post", "post": PostSerializer(post, context={"request": request}).data})
+    r_start, r_end = max(0, start - n_posts), max(0, end - n_posts)
+    if r_end > r_start:
+        for rec in records[r_start:r_end]:
+            results.append({"type": "record", "record": RecordSerializer(rec).data})
+    total = n_posts + n_records
+    return Response({
+        "count": total, "count_posts": n_posts, "count_records": n_records,
+        "next": page + 1 if end < total else None, "results": results,
+    })
+
+
+# --- Kiểm duyệt --------------------------------------------------------------
+@api_view(["GET"])
+@permission_classes([IsModerator])
+def mod_summary(request):
+    return Response({
+        "pending_posts": Post.objects.filter(review_status=ReviewStatus.PENDING).count(),
+        "pending_matches": MatchPair.objects.filter(status=MatchPair.Status.PENDING).count(),
+        "approved_unsent": MatchPair.objects.filter(status=MatchPair.Status.APPROVED).count(),
+        "contact_requests": MatchPair.objects.filter(status=MatchPair.Status.NOTIFIED, contact_shared_at__isnull=True)
+        .filter(Q(consent_a=True) | Q(consent_b=True)).count(),
+        "open_reports": Report.objects.filter(status=Report.Status.OPEN).count(),
+        "flagged_posts": Post.objects.filter(scam_flag=True).exclude(status=Post.Status.HIDDEN).count(),
+        "unverified_records": MartyrRecord.objects.filter(verification=MartyrRecord.Verification.UNVERIFIED).count(),
+        "role": role_of(request.user),
+    })
+
+
+class ModPostSerializer(PostSerializer):
+    contact_info = serializers.CharField(read_only=True)
+    scam_keywords = serializers.CharField(read_only=True)
+    author_email = serializers.EmailField(source="author.email", read_only=True)
+    author_phone = serializers.SerializerMethodField()
+
+    class Meta(PostSerializer.Meta):
+        exclude = ["search_text", "reviewed_by"]
+        extra_kwargs = {}
+
+    def get_author_phone(self, obj):
+        return getattr(getattr(obj.author, "profile", None), "phone", "")
+
+
+class ModPostViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
+    permission_classes = [IsModerator]
+    serializer_class = ModPostSerializer
+
+    def get_queryset(self):
+        p = self.request.query_params
+        qs = Post.objects.select_related("author__profile").prefetch_related("images").annotate(
+            comment_count=Count("comments", filter=Q(comments__is_hidden=False)))
+        if self.action != "list":
+            return qs
+        st = p.get("status", ReviewStatus.PENDING)
+        if st == "flagged":
+            qs = qs.filter(scam_flag=True)
+        elif st != "all":
+            qs = qs.filter(review_status=st)
+        return qs.order_by("created_at")  # bài chờ lâu nhất lên trước
+
+    @action(detail=True, methods=["post"])
+    def review(self, request, pk=None):
+        post = self.get_object()
+        act, note = request.data.get("action"), (request.data.get("note") or "").strip()[:500]
+        if act not in ("approve", "reject"):
+            return _bad("action phải là approve hoặc reject.")
+        if act == "reject" and not note:
+            return _bad("Cần ghi lý do từ chối để người đăng sửa lại.")
+        post.review_status = ReviewStatus.APPROVED if act == "approve" else ReviewStatus.REJECTED
+        post.reviewed_by, post.reviewed_at, post.review_note = request.user, timezone.now(), note
+        post.save()
+        log_action(request.user, f"post_{act}", post, note=note)
+        if act == "approve":
+            notify(post.author, Notification.Kind.SYSTEM, "Bài của bạn đã được duyệt",
+                   f"“{post.title[:120]}” đã hiển thị công khai và được đưa vào tìm kiếm, so khớp.", post_id=post.pk)
+        else:
+            notify(post.author, Notification.Kind.SYSTEM, "Bài của bạn cần chỉnh sửa",
+                   f"Lý do: {note}", post_id=post.pk)
+        return Response(self.get_serializer(post).data)
+
+
+class ModMatchListSerializer(serializers.ModelSerializer):
+    a_title = serializers.SerializerMethodField()
+    b_title = serializers.SerializerMethodField()
+    kind = serializers.SerializerMethodField()
+
+    class Meta:
+        model = MatchPair
+        fields = ["id", "score", "status", "llm_verdict", "llm_reason", "kind", "a_title", "b_title", "updated_at"]
+
+    def _title(self, item):
+        if item.post_id:
+            return f"{item.post.get_kind_display()}: {item.post.title}"
+        return f"Bản ghi: {item.record.full_name} ({item.record.hometown})"
+
+    def get_a_title(self, obj):
+        return self._title(obj.item_a)
+
+    def get_b_title(self, obj):
+        return self._title(obj.item_b)
+
+    def get_kind(self, obj):
+        return pair_kind(obj)
+
+
+class ModMatchViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
+    permission_classes = [IsModerator]
+    serializer_class = ModMatchListSerializer
+
+    def get_queryset(self):
+        qs = MatchPair.objects.select_related(
+            "item_a__post__author__profile", "item_b__post__author__profile", "item_a__record", "item_b__record")
+        if self.action != "list":
+            return qs
+        st = self.request.query_params.get("status", MatchPair.Status.PENDING)
+        if st == "contact":
+            qs = qs.filter(status=MatchPair.Status.NOTIFIED, contact_shared_at__isnull=True)
+        elif st != "all":
+            qs = qs.filter(status=st)
+        kind = self.request.query_params.get("kind")
+        if kind == "duplicate_records":
+            qs = qs.filter(item_a__kind="record", item_b__kind="record")
+        elif kind == "posts":
+            qs = qs.exclude(item_a__kind="record", item_b__kind="record")
+        return qs.order_by("-score")
+
+    def retrieve(self, request, *args, **kwargs):
+        pair = self.get_object()
+        a, b = side(pair.item_a, with_private=True), side(pair.item_b, with_private=True)
+        data = ModMatchListSerializer(pair).data
+        data.update({
+            "a": a, "b": b, "rows": compare_rows(pair, a, b), "review_note": pair.review_note,
+            "consent_a": pair.consent_a, "consent_b": pair.consent_b,
+            "contact_shared_at": pair.contact_shared_at,
+        })
+        return Response(data)
+
+    @action(detail=True, methods=["post"])
+    def act(self, request, pk=None):
+        pair = self.get_object()
+        act, note = request.data.get("action"), (request.data.get("note") or "").strip()
+        try:
+            if act == "approve":
+                approve(pair, request.user, note)
+            elif act == "approve_notify":
+                approve(pair, request.user, note)
+                send_notification(pair, request.user)
+            elif act == "notify":
+                send_notification(pair, request.user)
+            elif act == "reject":
+                reject(pair, request.user, note)
+            elif act == "contact_shared":
+                mark_contact_shared(pair, request.user)
+            else:
+                return _bad("Thao tác không hợp lệ.")
+        except ModerationError as e:
+            return _bad(str(e))
+        pair.refresh_from_db()
+        return self.retrieve(request, pk=pair.pk)
+
+
+class ModReportSerializer(serializers.ModelSerializer):
+    reporter_name = serializers.SerializerMethodField()
+    target = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Report
+        fields = ["id", "status", "reason", "reporter_name", "target", "created_at"]
+
+    def get_reporter_name(self, obj):
+        return getattr(getattr(obj.reporter, "profile", None), "display_name", obj.reporter.username)
+
+    def get_target(self, obj):
+        if obj.comment_id:
+            c = obj.comment
+            return {"type": "comment", "id": c.pk, "post_id": c.post_id, "text": c.body[:300],
+                    "author_id": c.author_id, "hidden": c.is_hidden}
+        if obj.post_id:
+            p = obj.post
+            return {"type": "post", "id": p.pk, "post_id": p.pk, "text": p.title, "author_id": p.author_id,
+                    "hidden": p.status == Post.Status.HIDDEN}
+        return None
+
+
+class ModReportViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
+    permission_classes = [IsModerator]
+    serializer_class = ModReportSerializer
+
+    def get_queryset(self):
+        st = self.request.query_params.get("status", Report.Status.OPEN)
+        qs = Report.objects.select_related("reporter__profile", "post", "comment")
+        return (qs if st == "all" else qs.filter(status=st)).order_by("created_at")
+
+    @action(detail=True, methods=["post"])
+    def resolve(self, request, pk=None):
+        rep = get_object_or_404(Report, pk=pk)
+        act = request.data.get("action")
+        if act == "hide":
+            if rep.comment_id:
+                Comment.objects.filter(pk=rep.comment_id).update(is_hidden=True)
+            elif rep.post_id:
+                post = rep.post
+                post.status = Post.Status.HIDDEN
+                post.save()
+            rep.status = Report.Status.ACTIONED
+        elif act == "dismiss":
+            rep.status = Report.Status.DISMISSED
+        else:
+            return _bad("action phải là hide hoặc dismiss.")
+        rep.save(update_fields=["status"])
+        log_action(request.user, f"report_{act}", rep)
+        return Response(ModReportSerializer(rep).data)
+
+
+# --- Quản trị viên -----------------------------------------------------------
+class AdminUserSerializer(serializers.ModelSerializer):
+    display_name = serializers.SerializerMethodField()
+    role = serializers.SerializerMethodField()
+    system_role = serializers.SerializerMethodField()
+    post_count = serializers.IntegerField(read_only=True)
+    report_count = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = User
+        fields = ["id", "email", "display_name", "role", "system_role", "is_active", "date_joined",
+                  "post_count", "report_count"]
+
+    def get_display_name(self, u):
+        return getattr(getattr(u, "profile", None), "display_name", u.username)
+
+    def get_role(self, u):
+        return getattr(getattr(u, "profile", None), "role", "")
+
+    def get_system_role(self, u):
+        return role_of(u)
+
+
+class AdminUserViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
+    permission_classes = [IsAdmin]
+    serializer_class = AdminUserSerializer
+
+    def get_queryset(self):
+        qs = User.objects.select_related("profile").annotate(
+            post_count=Count("posts", distinct=True),
+            report_count=Count("posts__reports", distinct=True) + Count("comments__reports", distinct=True),
+        )
+        q = (self.request.query_params.get("q") or "").strip()
+        if q:
+            qs = qs.filter(Q(email__icontains=q) | Q(profile__display_name__icontains=q))
+        f = self.request.query_params.get("filter")
+        if f == "moderators":
+            qs = qs.filter(Q(is_superuser=True) | Q(groups__name__in=["Kiểm duyệt viên", "Quản trị viên"])).distinct()
+        elif f == "locked":
+            qs = qs.filter(is_active=False)
+        elif f == "reported":
+            qs = qs.filter(report_count__gt=0)
+        return qs.order_by("-report_count", "-date_joined")
+
+    @action(detail=True, methods=["post"])
+    def act(self, request, pk=None):
+        target = get_object_or_404(User, pk=pk)
+        act = request.data.get("action")
+        if target == request.user:
+            return _bad("Không thể tự thay đổi quyền của chính mình.")
+        if target.is_superuser and not request.user.is_superuser:
+            return _bad("Không thể thay đổi tài khoản quản trị cấp cao.")
+        if act == "make_moderator":
+            set_moderator(target, True)
+            notify(target, Notification.Kind.SYSTEM, "Bạn đã được cấp quyền kiểm duyệt",
+                   "Mở mục Kiểm duyệt trong ứng dụng để bắt đầu.")
+        elif act == "remove_moderator":
+            set_moderator(target, False)
+        elif act == "lock":
+            target.is_active = False
+            target.save(update_fields=["is_active"])
+            Token.objects.filter(user=target).delete()  # đăng xuất ngay trên mọi thiết bị
+        elif act == "unlock":
+            target.is_active = True
+            target.save(update_fields=["is_active"])
+        else:
+            return _bad("Thao tác không hợp lệ.")
+        log_action(request.user, f"user_{act}", target, reason=(request.data.get("reason") or "")[:300])
+        target = self.get_queryset().get(pk=target.pk)
+        return Response(self.get_serializer(target).data)
+

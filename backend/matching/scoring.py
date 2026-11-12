@@ -31,6 +31,7 @@ class Profile:
     birth_year: int | None = None
     death_year: int | None = None
     provinces: set[str] = field(default_factory=set)
+    old_provinces: set[str] = field(default_factory=set)
     district: str = ""
     commune: str = ""
     units: set[str] = field(default_factory=set)
@@ -44,6 +45,7 @@ class Profile:
             birth_year=item.birth_year,
             death_year=item.death_year,
             provinces=item.province_set,
+            old_provinces=set(item.old_provinces),
             district=item.district,
             commune=item.commune,
             units=set(item.units),
@@ -58,6 +60,7 @@ class Profile:
             birth_year=self.birth_year or other.birth_year,
             death_year=self.death_year or other.death_year,
             provinces=self.provinces | other.provinces,
+            old_provinces=self.old_provinces | other.old_provinces,
             district=self.district or other.district,
             commune=self.commune or other.commune,
             units=self.units | other.units,
@@ -91,12 +94,23 @@ def _text_sim(a: str, b: str) -> float | None:
     return fuzz.token_set_ratio(a, b) / 100
 
 
+def _province_sim(a: Profile, b: Profile) -> float | None:
+    if not (a.provinces and b.provinces):
+        return None
+    if not a.provinces & b.provinces:
+        return 0.0
+    # Cùng tỉnh mới (sau 2025) nhưng khác tỉnh cũ, VD Thái Bình vs Hưng Yên: nhiều khả năng khác nơi
+    if a.old_provinces and b.old_provinces and not a.old_provinces & b.old_provinces:
+        return 0.3
+    return 1.0
+
+
 def score(a: Profile, b: Profile) -> tuple[float, dict]:
     parts: dict[str, float | None] = {
         "name": _name_sim(a.names, b.names) if a.names and b.names else None,
         "birth_year": _year_sim(a.birth_year, b.birth_year),
         "death_year": _year_sim(a.death_year, b.death_year),
-        "province": (1.0 if a.provinces & b.provinces else 0.0) if a.provinces and b.provinces else None,
+        "province": _province_sim(a, b),
         "district": _text_sim(a.district, b.district),
         "commune": _text_sim(a.commune, b.commune),
         "unit": (1.0 if a.units & b.units else 0.0) if a.units and b.units else None,

@@ -2,7 +2,7 @@
 import re
 import unicodedata
 
-from .places import PROVINCE_ALIASES
+from .places import OLD_PROVINCE_OF, PROVINCE_ALIASES
 
 _SPACES = re.compile(r"\s+")
 _NON_WORD = re.compile(r"[^0-9a-z\s]")
@@ -23,7 +23,8 @@ def norm(text: str) -> str:
     return _SPACES.sub(" ", text).strip()
 
 
-_NAME_PREFIXES = ("liet si ", "ls ", "ong ", "ba ", "chu ", "bac ", "anh ", "co ")
+# "Đ/c Nguyễn Huế" -> "d c nguyen hue"; "Liệt sĩ: Cao Như Hà" -> "liet si cao nhu ha"
+_NAME_PREFIXES = ("liet si ", "liet sy ", "ls ", "d c ", "dc ", "dong chi ", "ong ", "ba ", "chu ", "bac ", "anh ", "co ")
 
 
 def norm_name(name: str) -> str:
@@ -78,6 +79,18 @@ def province_keys(text: str) -> set[str]:
         token = " " + alias + " "
         if token in n:
             found |= PROVINCE_ALIASES[alias]
+            n = n.replace(token, " | ")
+    return found
+
+
+def old_province_keys(text: str) -> set[str]:
+    """Tập tỉnh cũ (63 tỉnh trước 2025) mà địa danh chỉ tới; "Hà Nam Ninh" -> {ha nam, nam dinh, ninh binh}."""
+    n = " " + norm(text) + " "
+    found: set[str] = set()
+    for alias in sorted(PROVINCE_ALIASES, key=len, reverse=True):
+        token = " " + alias + " "
+        if token in n:
+            found |= OLD_PROVINCE_OF[alias]
             n = n.replace(token, " | ")
     return found
 

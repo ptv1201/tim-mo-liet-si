@@ -106,6 +106,46 @@ _HISTORIC = {
 PROVINCE_ALIASES: dict[str, set[str]] = {k: {v} for k, v in _OLD.items()}
 PROVINCE_ALIASES.update(_HISTORIC)
 
+# --- Tỉnh "cũ" (trước 2025) để so khớp chính xác hơn ------------------------
+# Dữ liệu liệt sĩ ghi quê theo tên tỉnh thời đó. Hai bản ghi cùng tỉnh MỚI nhưng khác tỉnh CŨ
+# (VD: Thái Bình và Hưng Yên, nay cùng là Hưng Yên) thường là hai nơi khác nhau.
+# Giá trị: tập tên tỉnh cũ chuẩn (63 tỉnh) mà tên gọi có thể chỉ tới.
+_SYNONYM = {
+    "thua thien hue": "hue", "bac can": "bac kan", "kontum": "kon tum", "dac nong": "dak nong",
+    "dac lac": "dak lak", "daklak": "dak lak", "hcm": "ho chi minh", "sai gon": "ho chi minh",
+    "gia dinh": "ho chi minh", "ba ria": "ba ria vung tau", "vung tau": "ba ria vung tau",
+}
+_HISTORIC_MEMBERS = {
+    "ha nam ninh": {"ha nam", "nam dinh", "ninh binh"},
+    "nghe tinh": {"nghe an", "ha tinh"},
+    "binh tri thien": {"quang binh", "quang tri", "hue"},
+    "ha son binh": {"ha tay", "hoa binh"},
+    "vinh phu": {"vinh phuc", "phu tho"},
+    "hai hung": {"hai duong", "hung yen"},
+    "ha bac": {"bac ninh", "bac giang"},
+    "bac thai": {"bac kan", "thai nguyen"},
+    "hoang lien son": {"lao cai", "yen bai"},
+    "ha tuyen": {"ha giang", "tuyen quang"},
+    "cao lang": {"cao bang", "lang son"},
+    "quang nam da nang": {"quang nam", "da nang"},
+    "nghia binh": {"quang ngai", "binh dinh"},
+    "phu khanh": {"phu yen", "khanh hoa"},
+    "thuan hai": {"ninh thuan", "binh thuan"},
+    "gia lai kon tum": {"gia lai", "kon tum"},
+    "song be": {"binh duong", "binh phuoc"},
+    "cuu long": {"vinh long", "tra vinh"},
+    "minh hai": {"ca mau", "bac lieu"},
+    "hau giang cu": {"can tho", "soc trang", "hau giang"},
+}
+OLD_PROVINCE_OF: dict[str, set[str]] = {}
+for _alias in PROVINCE_ALIASES:
+    if _alias in _HISTORIC_MEMBERS:
+        OLD_PROVINCE_OF[_alias] = _HISTORIC_MEMBERS[_alias]
+    else:
+        OLD_PROVINCE_OF[_alias] = {_SYNONYM.get(_alias, _alias)}
+# Hà Tây nay thuộc Hà Nội: coi là cùng tỉnh cũ với Hà Nội để không phạt sai
+OLD_PROVINCE_OF["ha tay"] = {"ha tay", "ha noi"}
+
 
 def province_name(code: str) -> str:
     return PROVINCES.get(code, code)

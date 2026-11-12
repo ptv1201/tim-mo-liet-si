@@ -113,10 +113,12 @@ MATCHING = {
     "PENDING_THRESHOLD": float(os.environ.get("MATCH_PENDING_THRESHOLD", 60)),
     # Ngưỡng thấp hơn cho job quét lại ban đêm
     "NIGHTLY_THRESHOLD": float(os.environ.get("MATCH_NIGHTLY_THRESHOLD", 50)),
+    # Hai bản ghi nguồn bị coi là nghi trùng (cần người duyệt xác nhận trước khi gộp)
+    "DUPLICATE_THRESHOLD": float(os.environ.get("MATCH_DUPLICATE_THRESHOLD", 85)),
     # Vùng "sát ngưỡng" mới gọi LLM xếp hạng lại
     "LLM_RERANK_BAND": (50.0, 80.0),
     "MAX_CANDIDATES": 50,
-    "SCORER_VERSION": "score-v1",
+    "SCORER_VERSION": "score-v3",
 }
 
 # --- DeepSeek (tùy chọn). Không có API key thì chỉ dùng tầng luật -------------
@@ -130,6 +132,9 @@ DEEPSEEK = {
 # --- Firebase Cloud Messaging (tùy chọn) --------------------------------------
 # Đường dẫn tới file service-account JSON; để trống thì chỉ lưu thông báo trong DB.
 FCM_CREDENTIALS_FILE = os.environ.get("FCM_CREDENTIALS_FILE", "")
+
+# Kiểm duyệt trước: bài mới chỉ hiện công khai và vào kho so khớp sau khi được duyệt
+POST_PREMODERATION = env_bool("POST_PREMODERATION", True)
 
 LOGGING = {
     "version": 1,

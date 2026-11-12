@@ -4,13 +4,18 @@ from django.contrib import admin
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from community import views
+from community import mod_api, views
 
 router = DefaultRouter()
 router.register("posts", views.PostViewSet, basename="post")
 router.register("comments", views.CommentViewSet, basename="comment")
 router.register("notifications", views.NotificationViewSet, basename="notification")
 router.register("matches", views.MyMatchViewSet, basename="match")
+router.register("records", mod_api.RecordViewSet, basename="record")
+router.register("mod/posts", mod_api.ModPostViewSet, basename="mod-post")
+router.register("mod/matches", mod_api.ModMatchViewSet, basename="mod-match")
+router.register("mod/reports", mod_api.ModReportViewSet, basename="mod-report")
+router.register("admin/users", mod_api.AdminUserViewSet, basename="admin-user")
 
 admin.site.site_header = "Tìm mộ liệt sĩ – Kiểm duyệt"
 admin.site.site_title = "Kiểm duyệt"
@@ -24,6 +29,9 @@ urlpatterns = [
     path("api/me/", views.MeView.as_view()),
     path("api/users/<int:user_id>/block/", views.block_user),
     path("api/provinces/", views.provinces),
+    path("api/roles/", views.roles),
+    path("api/search/", mod_api.search),
+    path("api/mod/summary/", mod_api.mod_summary),
     path("api/health/", views.health),
     path("api/", include(router.urls)),
 ]

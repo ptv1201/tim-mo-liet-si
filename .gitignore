@@ -30,3 +30,6 @@ android/.kotlin/
 Thumbs.db
 .vscode/
 .idea/
+
+# Dữ liệu thu thập có thông tin cá nhân (SĐT, địa chỉ người cung cấp): KHÔNG đưa lên git
+crawl_data/

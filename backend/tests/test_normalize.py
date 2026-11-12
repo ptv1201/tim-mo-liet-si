@@ -31,3 +31,13 @@ class NormalizeTests(SimpleTestCase):
     def test_scam(self):
         self.assertTrue(scam_hits("Tôi biết mộ, chuyển khoản 2 triệu đặt cọc"))
         self.assertFalse(scam_hits("Xin chia buồn cùng gia đình"))
+
+    def test_comrade_prefix(self):
+        self.assertEqual(norm_name("Đ/c Nguyễn Huế"), "nguyen hue")
+        self.assertEqual(norm_name("Liệt sĩ: Cao Như Hà"), "cao nhu ha")
+
+    def test_old_provinces(self):
+        from matching.normalize import old_province_keys
+        self.assertEqual(old_province_keys("Kiến Xương, Thái Bình"), {"thai binh"})
+        self.assertEqual(old_province_keys("Hà Nam Ninh"), {"ha nam", "nam dinh", "ninh binh"})
+        self.assertEqual(old_province_keys("Thừa Thiên Huế"), {"hue"})

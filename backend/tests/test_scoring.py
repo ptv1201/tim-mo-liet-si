@@ -28,3 +28,16 @@ class ScoringTests(SimpleTestCase):
 
     def test_missing_name_zero(self):
         self.assertEqual(score(Profile(birth_year=1950), Profile(names=["a b"], birth_year=1950))[0], 0)
+
+    def test_same_new_province_different_old_province(self):
+        base = dict(names=["nguyen van ty"], death_year=1970)
+        thai_binh = Profile(**base, provinces={"hung-yen"}, old_provinces={"thai binh"})
+        hung_yen = Profile(**base, provinces={"hung-yen"}, old_provinces={"hung yen"})
+        thai_binh2 = Profile(**base, provinces={"hung-yen"}, old_provinces={"thai binh"})
+        self.assertLess(score(thai_binh, hung_yen)[0], score(thai_binh, thai_binh2)[0] - 15)
+
+    def test_historic_province_matches_member(self):
+        hnn = Profile(names=["tran van a"], death_year=1972, provinces={"ninh-binh"},
+                      old_provinces={"ha nam", "nam dinh", "ninh binh"})
+        nd = Profile(names=["tran van a"], death_year=1972, provinces={"ninh-binh"}, old_provinces={"nam dinh"})
+        self.assertEqual(score(hnn, nd)[1]["fields"]["province"], 1.0)

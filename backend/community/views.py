@@ -10,12 +10,13 @@ from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 
 from matching.models import MatchPair
-from matching.normalize import norm
 from matching.places import PROVINCES
 from matching.services import ModerationError, give_consent
 
-from .models import Block, Comment, Notification, Post, PostImage, Profile, Report
-from .notify import notify
+from .models import Block, Comment, Notification, Post, PostImage, Profile, ProviderRole, Report, ReviewStatus
+from .roles import is_moderator
+from .search import apply_filters, apply_text_query
+from .notify import notify, notify_moderators_new_post
 from .serializers import (
     CommentSerializer, LoginSerializer, MeSerializer, MyMatchSerializer, NotificationSerializer,
     PostImageSerializer, PostSerializer, RegisterSerializer,
@@ -99,45 +100,40 @@ class PostViewSet(viewsets.ModelViewSet):
         qs = Post.objects.select_related("author__profile").prefetch_related("images").annotate(
             comment_count=Count("comments", filter=Q(comments__is_hidden=False))
         )
-        visible = ~Q(status=Post.Status.HIDDEN)
-        if user.is_authenticated:
-            visible |= Q(author=user)
-        qs = qs.filter(visible).exclude(author_id__in=_blocked_ids(user))
+        # Công khai: chỉ bài đã duyệt và không bị ẩn. Tác giả luôn thấy bài của mình; kiểm duyệt viên thấy tất cả.
+        if not is_moderator(user):
+            visible = Q(review_status=ReviewStatus.APPROVED) & ~Q(status=Post.Status.HIDDEN)
+            if user.is_authenticated:
+                visible |= Q(author=user)
+            qs = qs.filter(visible)
+        qs = qs.exclude(author_id__in=_blocked_ids(user))
         p = self.request.query_params
         if p.get("kind"):
             qs = qs.filter(kind=p["kind"])
         if p.get("status"):
             qs = qs.filter(status=p["status"])
+        if p.get("poster_role"):
+            qs = qs.filter(poster_role=p["poster_role"])
         if p.get("mine") == "1" and user.is_authenticated:
             qs = qs.filter(author=user)
-        if p.get("province"):
-            # Lọc theo mã tỉnh hiện hành; tên cũ của tỉnh đó cũng khớp
-            from matching.places import PROVINCE_ALIASES
-            code = p["province"]
-            names = [a for a, codes in PROVINCE_ALIASES.items() if code in codes]
-            pq = Q()
-            for n in names:
-                pq |= Q(search_text__contains=f" {n} ")
-            qs = qs.filter(pq)
-        if p.get("unit"):
-            qs = qs.filter(search_text__contains=f" {norm(p['unit'])} ")
-        if p.get("year"):
-            try:
-                y = int(p["year"])
-                qs = qs.filter(Q(birth_year=y) | Q(death_year=y) | Q(enlist_year=y))
-            except ValueError:
-                pass
-        q = norm(p.get("q", ""))
-        if q:
-            for token in q.split()[:8]:
-                qs = qs.filter(search_text__contains=token)
-            if settings.IS_POSTGRES:
-                from django.contrib.postgres.search import TrigramSimilarity
-                return qs.annotate(sim=TrigramSimilarity("search_text", q)).order_by("-sim", "-created_at")
-        return qs.order_by("-created_at")
+        qs = apply_filters(qs, p, year_fields=("birth_year", "death_year", "enlist_year"))
+        return apply_text_query(qs, p.get("q", ""), "-created_at")
 
     def perform_create(self, serializer):
-        serializer.save(author=self.request.user)
+        auto = is_moderator(self.request.user) or not settings.POST_PREMODERATION
+        post = serializer.save(
+            author=self.request.user,
+            review_status=ReviewStatus.APPROVED if auto else ReviewStatus.PENDING,
+        )
+        if not auto:
+            notify_moderators_new_post(post)
+
+    def perform_update(self, serializer):
+        # Sửa nội dung bài đã duyệt thì phải duyệt lại trước khi hiện công khai
+        if settings.POST_PREMODERATION and not is_moderator(self.request.user):
+            serializer.save(review_status=ReviewStatus.PENDING)
+        else:
+            serializer.save()
 
     def list(self, request, *args, **kwargs):
         resp = super().list(request, *args, **kwargs)
@@ -264,6 +260,13 @@ class MyMatchViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
 @permission_classes([permissions.AllowAny])
 def provinces(request):
     return Response([{"code": k, "name": v} for k, v in PROVINCES.items()])
+
+
+@api_view(["GET"])
+@permission_classes([permissions.AllowAny])
+def roles(request):
+    """Danh sách vai trò người cung cấp thông tin, để app hiển thị lựa chọn."""
+    return Response([{"code": c, "name": n} for c, n in ProviderRole.choices])
 
 
 @api_view(["GET"])

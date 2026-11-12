@@ -38,7 +38,13 @@ class ApiTests(TestCase):
                                         "birth_year": 1948}, format="json")
         self.assertEqual(r.status_code, 201, r.content)
         pid = r.json()["id"]
+        self.assertEqual(r.json()["review_status"], "pending")
+        self.assertNotIn("contact_info", r.json())
+        # Chưa duyệt: người khác không thấy, tác giả vẫn thấy
+        self.assertEqual(self.c.get("/api/posts/", {"mine": "1"}).json()["count"], 1)
         self.c.credentials()
+        self.assertEqual(self.c.get("/api/posts/").json()["count"], 0)
+        Post.objects.filter(pk=pid).update(review_status="approved")
         # Tìm không dấu
         r = self.c.get("/api/posts/", {"q": "le van tam"})
         self.assertEqual(r.json()["count"], 1)
@@ -62,6 +68,7 @@ class ApiTests(TestCase):
         r = self.c.post("/api/posts/", {"kind": "providing", "title": "Biết mộ",
                                         "body": "Tôi biết mộ, chuyển khoản phí 2 triệu sẽ chỉ"}, format="json")
         self.assertTrue(r.json()["scam_flag"])
+        Post.objects.filter(pk=r.json()["id"]).update(review_status="approved")
         author_id = Post.objects.get(pk=r.json()["id"]).author_id
         self.auth(t1)
         self.assertEqual(self.c.get("/api/posts/").json()["count"], 1)

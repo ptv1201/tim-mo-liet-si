@@ -4,65 +4,25 @@ from django.urls import path, reverse
 from django.utils.html import format_html
 
 from .models import AuditLog, Case, CaseMember, Extraction, MartyrRecord, MatchItem, MatchPair
-from .places import province_name
-from .scoring import WEIGHTS
+from .presenters import compare_rows, pair_kind, side
 from .services import ModerationError, approve, mark_contact_shared, reject, send_notification
 
 
 @admin.register(MartyrRecord)
 class MartyrRecordAdmin(admin.ModelAdmin):
-    list_display = ["full_name", "birth_year", "hometown", "unit", "death_year", "cemetery", "source"]
-    search_fields = ["full_name", "aliases", "hometown", "cemetery"]
-    list_filter = ["source"]
+    list_display = ["full_name", "hometown", "death_year", "cemetery", "provider_name", "verification", "source"]
+    search_fields = ["full_name", "aliases", "hometown", "cemetery", "provider_name", "search_text"]
+    list_filter = ["verification", "source_kind", "source", "provider_role"]
+    readonly_fields = ["raw", "search_text", "created_at", "updated_at"]
+    actions = ["mark_verified", "mark_disputed"]
 
+    @admin.action(description="Đánh dấu đã xác minh")
+    def mark_verified(self, request, qs):
+        qs.update(verification=MartyrRecord.Verification.VERIFIED, verified_by=request.user)
 
-FIELD_LABELS = {
-    "name": "Họ tên", "birth_year": "Năm sinh", "death_year": "Năm hy sinh", "province": "Tỉnh",
-    "district": "Huyện", "commune": "Xã", "unit": "Đơn vị", "parents": "Cha mẹ", "cemetery": "Nghĩa trang",
-}
-
-
-def _side(item: MatchItem) -> dict:
-    """Dữ liệu hiển thị một bên của cặp khớp trên màn hình duyệt."""
-    if item.post_id:
-        p = item.post
-        raw = {
-            "name": f"{p.martyr_name} {('(' + p.aliases + ')') if p.aliases else ''}".strip(),
-            "birth_year": p.birth_year, "death_year": p.death_year,
-            "province": p.hometown_province, "district": p.hometown_district, "commune": p.hometown_commune,
-            "unit": p.unit, "parents": " / ".join(x for x in (p.father_name, p.mother_name) if x),
-            "cemetery": p.cemetery or p.known_burial,
-        }
-        header = {
-            "label": f"{p.get_kind_display()} – bài #{p.pk}", "title": p.title, "body": p.body,
-            "url": reverse("admin:community_post_change", args=[p.pk]), "scam": p.scam_flag,
-            "author": getattr(getattr(p.author, "profile", None), "display_name", p.author.username),
-            "extra": {"Vị trí mộ": p.grave_location, "Bia ghi": p.inscription, "Nơi hy sinh": p.death_place},
-            "images": [i.image.url for i in p.images.all()],
-        }
-    else:
-        r = item.record
-        raw = {
-            "name": f"{r.full_name} {('(' + r.aliases + ')') if r.aliases else ''}".strip(),
-            "birth_year": r.birth_year, "death_year": r.death_year, "province": r.hometown,
-            "district": "", "commune": "", "unit": r.unit, "parents": "", "cemetery": r.cemetery,
-        }
-        header = {
-            "label": f"Bản ghi nguồn – {r.source}", "title": r.full_name, "body": "",
-            "url": reverse("admin:matching_martyrrecord_change", args=[r.pk]), "scam": False, "author": r.source,
-            "extra": {"Vị trí mộ": r.grave_location, "Mã nguồn": r.source_ref}, "images": [],
-        }
-    # Trường không có trong form: hiện giá trị hệ thống đã trích từ văn bản
-    derived = {"birth_year": item.birth_year, "death_year": item.death_year}
-    for key, val in derived.items():
-        if not raw.get(key) and val:
-            raw[key] = f"{val} (trích từ văn bản)"
-    norm = {
-        "name": ", ".join(item.all_names), "province": ", ".join(province_name(p) for p in sorted(item.province_set)),
-        "unit": ", ".join(item.units).upper(), "district": item.district, "commune": item.commune,
-        "cemetery": item.cemetery, "parents": ", ".join(item.parents),
-    }
-    return {"raw": raw, "norm": norm, **header}
+    @admin.action(description="Đánh dấu có sai lệch")
+    def mark_disputed(self, request, qs):
+        qs.update(verification=MartyrRecord.Verification.DISPUTED, verified_by=request.user)
 
 
 @admin.register(MatchPair)
@@ -138,15 +98,13 @@ class MatchPairAdmin(admin.ModelAdmin):
                 return redirect("admin:matching_matchpair_review", pk=nxt.pk)
             return redirect(request.path)
 
-        a, b = _side(pair.item_a), _side(pair.item_b)
-        fields = pair.score_breakdown.get("fields", {})
-        rows = []
-        for key, label in FIELD_LABELS.items():
-            sim = fields.get(key)
-            css = "na" if sim is None else "hi" if sim >= 0.85 else "mid" if sim >= 0.5 else "lo"
-            rows.append({"label": label, "weight": WEIGHTS[key], "sim": sim, "css": css,
-                         "a": a["raw"].get(key), "b": b["raw"].get(key),
-                         "a_norm": a["norm"].get(key, ""), "b_norm": b["norm"].get(key, "")})
+        a, b = side(pair.item_a), side(pair.item_b)
+        for s_ in (a, b):
+            if s_["type"] == "post":
+                s_["url"] = reverse("admin:community_post_change", args=[s_["id"]])
+            else:
+                s_["url"] = reverse("admin:matching_martyrrecord_change", args=[s_["id"]])
+        rows = compare_rows(pair, a, b)
         contacts = None
         if pair.status == MatchPair.Status.NOTIFIED:
             contacts = []
@@ -161,6 +119,7 @@ class MatchPairAdmin(admin.ModelAdmin):
             "a": a, "b": b, "rows": rows, "opts": self.model._meta, "contacts": contacts,
             "history": AuditLog.objects.filter(target_type="matchpair", target_id=pair.pk).select_related("actor"),
             "pending_count": MatchPair.objects.filter(status=MatchPair.Status.PENDING).count(),
+            "pair_kind": pair_kind(pair),
         }
         return render(request, "admin/matching/review.html", ctx)
 

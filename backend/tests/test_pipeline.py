@@ -9,6 +9,11 @@ from matching.services import ModerationError, approve, give_consent, reject, se
 User = get_user_model()
 
 
+def approved_post(**kw):
+    kw.setdefault("review_status", "approved")
+    return Post.objects.create(**kw)
+
+
 def make_user(name, staff=False):
     u = User.objects.create_user(username=f"{name}@x.vn", email=f"{name}@x.vn", password="matkhau123", is_staff=staff)
     Profile.objects.create(user=u, display_name=name)
@@ -19,12 +24,12 @@ class PipelineTests(TestCase):
     def setUp(self):
         self.mod = make_user("mod", staff=True)
         self.u1, self.u2 = make_user("thannhan"), make_user("nguoibiet")
-        self.seek = Post.objects.create(
+        self.seek = approved_post(
             author=self.u1, kind="seeking", title="Tìm mộ bác Nguyễn Văn An",
             martyr_name="Nguyễn Văn An", birth_year=1950, death_year=1972,
             hometown_district="Hải Hậu", hometown_province="Nam Định", unit="Trung đoàn 24",
         )
-        self.give = Post.objects.create(
+        self.give = approved_post(
             author=self.u2, kind="providing", title="Mộ liệt sĩ ở nghĩa trang Trường Sơn",
             body="Bia ghi liệt sĩ Nguyễn Văn An, sinh năm 1951, quê Hải Hậu, Hà Nam Ninh, đơn vị E24, hy sinh 1972",
             cemetery="Nghĩa trang Trường Sơn", grave_location="Khu B, hàng 3",
@@ -96,9 +101,9 @@ class PipelineTests(TestCase):
             give_consent(pair, make_user("nguoila"))
 
     def test_comment_info_enriches_old_post(self):
-        other = Post.objects.create(author=self.u2, kind="providing", title="Mộ chưa rõ quê",
+        other = approved_post(author=self.u2, kind="providing", title="Mộ chưa rõ quê",
                                     martyr_name="Trần Văn Bình", cemetery="Nghĩa trang Đường 9")
-        seek2 = Post.objects.create(author=self.u1, kind="seeking", title="Tìm bác Bình",
+        seek2 = approved_post(author=self.u1, kind="seeking", title="Tìm bác Bình",
                                     martyr_name="Trần Văn Bình", unit="E95", birth_year=1949,
                                     hometown_province="Thái Bình")
         pipeline.run()
@@ -131,3 +136,28 @@ class PipelineTests(TestCase):
         self.give.save()
         pipeline.run()
         self.assertFalse(MatchPair.objects.exists())
+
+    def test_pending_post_not_matched_until_approved(self):
+        Post.objects.all().delete()
+        p1 = Post.objects.create(author=self.u1, kind="seeking", title="Tìm bác Hoàng Văn Nam",
+                                 martyr_name="Hoàng Văn Nam", birth_year=1952, hometown_province="Nghệ An")
+        p2 = approved_post(author=self.u2, kind="providing", title="Mộ Hoàng Văn Nam",
+                           martyr_name="Hoàng Văn Nam", birth_year=1952, hometown_province="Nghệ An",
+                           cemetery="Nghĩa trang Trường Sơn")
+        pipeline.run()
+        self.assertFalse(MatchPair.objects.exists())
+        p1.review_status = "approved"
+        p1.save()
+        pipeline.run()
+        self.assertTrue(MatchPair.objects.filter(item_a__post__in=[p1, p2], item_b__post__in=[p1, p2]).exists())
+
+    def test_duplicate_records_flagged_for_review(self):
+        for i, src in enumerate(["Cựu chiến binh A", "Cựu chiến binh B"]):
+            MartyrRecord.objects.create(full_name="Phạm Văn Lộc", death_year=1968, hometown="Hải Hậu, Nam Định",
+                                        source="test", source_ref=f"dup-{i}", provider_name=src)
+        MartyrRecord.objects.create(full_name="Phạm Văn Lộc", death_year=1975, hometown="Cà Mau",
+                                    source="test", source_ref="other")
+        pipeline.run()
+        dup = MatchPair.objects.filter(item_a__kind="record", item_b__kind="record")
+        self.assertEqual(dup.count(), 1)
+        self.assertEqual(dup.get().status, MatchPair.Status.PENDING)

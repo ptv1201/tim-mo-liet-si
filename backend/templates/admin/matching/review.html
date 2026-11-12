@@ -29,6 +29,11 @@
   {% if pair.llm_verdict %}<span class="rv-pill">LLM: {{ pair.get_llm_verdict_display }}</span>{% endif %}
   <span class="rv-pill">Còn {{ pending_count }} cặp chờ duyệt</span>
 </div>
+{% if pair_kind == "duplicate_records" %}
+<p class="rv-warn">Hai <b>bản ghi nguồn</b> có thể là cùng một liệt sĩ (nhiều người cùng khai báo). Duyệt = xác nhận trùng và gộp vào một hồ sơ; không gửi thông báo cho ai.</p>
+{% elif pair_kind == "seeking_found" %}
+<p>Bài <b>thân nhân tìm mộ</b> có thể khớp với thông tin mộ. Duyệt &amp; gửi thông báo để báo cho thân nhân.</p>
+{% endif %}
 {% if pair.llm_reason %}<p><b>Nhận xét của LLM (chỉ tham khảo):</b> {{ pair.llm_reason }}</p>{% endif %}
 {% if a.scam or b.scam %}<div class="rv-warn">⚠ Một bên bị gắn cờ nghi lừa đảo. Kiểm tra kỹ trước khi gửi thông báo.</div>{% endif %}
 

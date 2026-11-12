@@ -19,7 +19,10 @@ from community.models import Comment, Post
 from . import llm
 from .extract import content_hash, current_version, extract_text, stable_json_hash
 from .models import Extraction, JobState, MartyrRecord, MatchItem, MatchPair, SourceType
-from .normalize import given_name, norm, norm_name, norm_place, province_keys, redact_pii, split_aliases, unit_codes
+from .normalize import (
+    given_name, norm, norm_name, norm_place, old_province_keys, province_keys, redact_pii, split_aliases,
+    unit_codes,
+)
 from .scoring import Profile, score
 
 log = logging.getLogger(__name__)
@@ -131,7 +134,8 @@ def _save_item(item: MatchItem, keys: dict):
     return item
 
 
-def _keys(name, aliases, birth, death, provinces, district, commune, units, parents, cemetery) -> dict:
+def _keys(name, aliases, birth, death, provinces, district, commune, units, parents, cemetery,
+          old_provinces=()) -> dict:
     nn = norm_name(name or "")
     return {
         "norm_name": nn[:120],
@@ -145,6 +149,7 @@ def _keys(name, aliases, birth, death, provinces, district, commune, units, pare
         "units": sorted(units),
         "parents": sorted({norm_name(p) for p in parents if p}),
         "cemetery": norm(cemetery)[:200],
+        "old_provinces": sorted(old_provinces),
     }
 
 
@@ -166,6 +171,7 @@ def upsert_item_for_post(post: Post) -> MatchItem:
     aliases = split_aliases(post.aliases) + [norm_name(a) for a in ent.get("aliases", [])]
     hometown_text = ", ".join(p for p in (post.hometown_commune, post.hometown_district, post.hometown_province) if p)
     provinces = province_keys(post.hometown_province) or province_keys(hometown_text) or set(ent.get("provinces", []))
+    old_provs = old_province_keys(post.hometown_province) or old_province_keys(hometown_text)         or old_province_keys(ent.get("hometown", ""))
     units = unit_codes(post.unit) | set(ent.get("units", []))
     birth = first(post.birth_year, ent.get("birth_year"))
     death = first(post.death_year, ent.get("death_year"))
@@ -184,17 +190,20 @@ def upsert_item_for_post(post: Post) -> MatchItem:
             provinces = set(ce.get("provinces", []))
 
     keys = _keys(name, aliases, birth, death, provinces, district, commune, units,
-                 [post.father_name, post.mother_name, ent.get("father_name"), ent.get("mother_name")], cemetery)
+                 [post.father_name, post.mother_name, ent.get("father_name"), ent.get("mother_name")], cemetery,
+                 old_provs)
     item = getattr(post, "match_item", None) or MatchItem(post=post, kind=post.kind)
     item.kind = post.kind
-    item.active = post.status == Post.Status.ACTIVE
+    # Chỉ bài đã được kiểm duyệt mới vào kho so khớp
+    item.active = post.status == Post.Status.ACTIVE and post.review_status == "approved"
     return _save_item(item, keys)
 
 
 def upsert_item_for_record(rec: MartyrRecord) -> MatchItem:
     commune, district, _ = parse_hometown(rec.hometown)
     keys = _keys(rec.full_name, split_aliases(rec.aliases), rec.birth_year, rec.death_year,
-                 province_keys(rec.hometown), district, commune, unit_codes(rec.unit), [], rec.cemetery)
+                 province_keys(rec.hometown), district, commune, unit_codes(rec.unit), [], rec.cemetery,
+                 old_province_keys(rec.hometown))
     item = getattr(rec, "match_item", None) or MatchItem(record=rec, kind=MatchItem.Kind.RECORD)
     return _save_item(item, keys)
 
@@ -204,8 +213,19 @@ def upsert_item_for_record(rec: MartyrRecord) -> MatchItem:
 # ---------------------------------------------------------------------------
 def find_candidates(item: MatchItem, profile: Profile):
     qs = MatchItem.objects.filter(active=True).exclude(pk=item.pk)
+    record_qs = None
     if item.kind == MatchItem.Kind.RECORD:
+        # Bản ghi nguồn với bản ghi nguồn: chỉ để phát hiện TRÙNG (nhiều người báo cùng một liệt sĩ),
+        # nên thu hẹp theo cùng tên + năm hy sinh lệch tối đa 1 năm.
         qs = qs.exclude(kind=MatchItem.Kind.RECORD)
+        given_all = {given_name(n) for n in profile.names if n}
+        if given_all and profile.death_year:
+            record_qs = MatchItem.objects.filter(
+                active=True, kind=MatchItem.Kind.RECORD, given_name__in=given_all,
+                death_year__range=(profile.death_year - 1, profile.death_year + 1),
+            ).exclude(pk=item.pk)
+            if item.case_id:
+                record_qs = record_qs.exclude(case_id=item.case_id)
     if item.case_id:
         qs = qs.exclude(case_id=item.case_id)
 
@@ -217,6 +237,8 @@ def find_candidates(item: MatchItem, profile: Profile):
             prov_q |= Q(province_keys__contains=f"|{p}|")
         channel |= prov_q & Q(birth_year__range=(profile.birth_year - 2, profile.birth_year + 2))
     ids = set(qs.filter(channel).values_list("pk", flat=True)[:MAX_SCAN])
+    if record_qs is not None:
+        ids |= set(record_qs.values_list("pk", flat=True)[:MAX_SCAN])
 
     if settings.IS_POSTGRES and profile.names:
         from django.contrib.postgres.search import TrigramSimilarity
@@ -225,7 +247,7 @@ def find_candidates(item: MatchItem, profile: Profile):
                 qs.annotate(sim=TrigramSimilarity("norm_name", n)).filter(sim__gt=0.35)
                 .order_by("-sim").values_list("pk", flat=True)[:100]
             )
-    return MatchItem.objects.filter(pk__in=ids).select_related("case")
+    return MatchItem.objects.filter(pk__in=ids).select_related("case", "record")
 
 
 def profile_for(item: MatchItem, cache: dict) -> Profile:
@@ -283,14 +305,32 @@ def process_dirty(threshold: float | None = None, only_dirty: bool = True) -> di
     if only_dirty:
         qs = qs.filter(dirty=True)
     case_cache: dict = {}
-    for item in qs.select_related("case").iterator():
+    for item in qs.select_related("case", "record").iterator():
         stats["items"] += 1
         prof = profile_for(item, case_cache)
         if prof.names:
             for cand in find_candidates(item, prof):
-                if item.kind == cand.kind == MatchItem.Kind.RECORD:
-                    continue
                 s, breakdown = score(prof, profile_for(cand, case_cache))
+                if item.kind == cand.kind == MatchItem.Kind.RECORD:
+                    # Nghi trùng giữa hai bản ghi nguồn (nhiều người báo cùng một liệt sĩ): chỉ đưa lên khi
+                    # rất giống VÀ có quê quán trùng; trùng mỗi tên + năm hy sinh thì quá dễ nhầm người.
+                    dup_threshold = settings.MATCHING["DUPLICATE_THRESHOLD"]
+                    f = breakdown.get("fields", {})
+                    same_place = f.get("province") == 1.0 or (f.get("district") or 0) >= 0.85
+                    # Tên chỉ một chữ ("Đ/c Thanh") do hai người khác nhau báo: quá mơ hồ để coi là trùng
+                    one_word = min(len(item.norm_name.split()), len(cand.norm_name.split())) < 2
+                    if one_word and item.record.provider_name != cand.record.provider_name:
+                        same_place = False
+                    if not same_place:
+                        s = min(s, dup_threshold - 1)
+                    breakdown["duplicate_check"] = True
+                    if s < dup_threshold and not MatchPair.objects.filter(
+                            item_a_id=min(item.pk, cand.pk), item_b_id=max(item.pk, cand.pk)).exists():
+                        continue
+                    pair = upsert_pair(item, cand, s, breakdown, dup_threshold)
+                    stats["pairs"] += 1
+                    stats["pending"] += pair is not None and pair.status == MatchPair.Status.PENDING
+                    continue
                 pair = upsert_pair(item, cand, s, breakdown, threshold)
                 if pair:
                     stats["pairs"] += 1
@@ -343,16 +383,17 @@ def rerank_pending(limit: int = 50) -> int:
 
 
 # ---------------------------------------------------------------------------
-def run(nightly: bool = False) -> dict:
-    touched = sync_extractions(full=False)
+def run(nightly: bool = False, full: bool = False) -> dict:
+    """full=True: dựng lại hồ sơ của mọi bài/bản ghi (sau khi đổi cách chuẩn hóa). Cặp không đổi vẫn được dùng lại."""
+    touched = sync_extractions(full=full)
     for post in Post.objects.filter(pk__in=touched).select_related("match_item"):
         upsert_item_for_post(post)
-    n_rec = sync_records()
+    n_rec = sync_records(full=full)
     if nightly:
         # Quét lại các bài còn mở, chưa thuộc case, với ngưỡng thấp hơn (cặp đã tính được dùng lại)
         stats = process_dirty(threshold=settings.MATCHING["NIGHTLY_THRESHOLD"], only_dirty=False)
     else:
-        stats = process_dirty()
+        stats = process_dirty(only_dirty=not full)
     stats.update({"posts_rebuilt": len(touched), "records_synced": n_rec, "llm_reranked": rerank_pending()})
     log.info("matching run: %s", stats)
     return stats

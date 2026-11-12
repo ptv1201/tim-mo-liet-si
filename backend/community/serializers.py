@@ -5,7 +5,8 @@ from rest_framework import serializers
 
 from matching.models import MatchPair
 
-from .models import Comment, Notification, Post, PostImage, Profile
+from .models import Comment, Notification, Post, PostImage, Profile, ProviderRole
+from .roles import role_of
 
 User = get_user_model()
 
@@ -14,6 +15,7 @@ class RegisterSerializer(serializers.Serializer):
     email = serializers.EmailField()
     password = serializers.CharField(write_only=True, min_length=8)
     display_name = serializers.CharField(max_length=80)
+    role = serializers.ChoiceField(choices=ProviderRole.choices, default=ProviderRole.RELATIVE)
     accept_terms = serializers.BooleanField()
 
     def validate_email(self, v):
@@ -33,7 +35,8 @@ class RegisterSerializer(serializers.Serializer):
 
     def create(self, data):
         user = User.objects.create_user(username=data["email"], email=data["email"], password=data["password"])
-        Profile.objects.create(user=user, display_name=data["display_name"], accepted_terms_at=timezone.now())
+        Profile.objects.create(user=user, display_name=data["display_name"], role=data["role"],
+                               accepted_terms_at=timezone.now())
         return user
 
 
@@ -44,21 +47,28 @@ class LoginSerializer(serializers.Serializer):
 
 class MeSerializer(serializers.ModelSerializer):
     email = serializers.EmailField(source="user.email", read_only=True)
-    is_staff = serializers.BooleanField(source="user.is_staff", read_only=True)
+    system_role = serializers.SerializerMethodField(help_text="user | moderator | admin")
 
     class Meta:
         model = Profile
-        fields = ["email", "display_name", "phone", "fcm_token", "is_staff"]
+        fields = ["email", "display_name", "phone", "role", "fcm_token", "system_role"]
         extra_kwargs = {"fcm_token": {"write_only": True}}
+
+    def get_system_role(self, obj):
+        return role_of(obj.user)
 
 
 class AuthorSerializer(serializers.Serializer):
-    """Chỉ lộ id và tên hiển thị; không bao giờ lộ email/số điện thoại."""
+    """Chỉ lộ id, tên hiển thị và vai trò; không bao giờ lộ email/số điện thoại."""
     id = serializers.IntegerField()
     display_name = serializers.SerializerMethodField()
+    role = serializers.SerializerMethodField()
 
     def get_display_name(self, user):
         return getattr(getattr(user, "profile", None), "display_name", "Ẩn danh")
+
+    def get_role(self, user):
+        return getattr(getattr(user, "profile", None), "role", "")
 
 
 class PostImageSerializer(serializers.ModelSerializer):
@@ -90,8 +100,10 @@ class PostSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Post
-        exclude = ["search_text", "scam_keywords"]
-        read_only_fields = ["author", "scam_flag", "created_at", "updated_at"]
+        exclude = ["search_text", "scam_keywords", "reviewed_by"]
+        read_only_fields = ["author", "scam_flag", "created_at", "updated_at",
+                            "review_status", "reviewed_at", "review_note"]
+        extra_kwargs = {"contact_info": {"write_only": True}}
 
     def get_is_owner(self, obj):
         req = self.context.get("request")

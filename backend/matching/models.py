@@ -5,18 +5,59 @@ User = settings.AUTH_USER_MODEL
 
 
 class MartyrRecord(models.Model):
-    """Bản ghi đối chiếu nhập từ nguồn bên ngoài (nghĩa trang, sở, dự án số hóa)."""
+    """Bản ghi liệt sĩ nhập từ nguồn bên ngoài, kèm nguồn gốc của dữ kiện.
+
+    Mỗi bản ghi giữ: nội dung gốc (raw), giá trị đã chuẩn hóa (qua MatchItem),
+    ai cung cấp, thời điểm thu thập, đường dẫn bản gốc và trạng thái xác minh.
+    """
+
+    class SourceKind(models.TextChoices):
+        OFFICIAL = "official", "Nguồn chính thống (cơ quan nhà nước)"
+        COMMUNITY = "community", "Người dùng cung cấp"
+
+    class Verification(models.TextChoices):
+        UNVERIFIED = "unverified", "Chưa xác minh"
+        VERIFIED = "verified", "Đã xác minh"
+        DISPUTED = "disputed", "Có sai lệch/tranh chấp"
 
     full_name = models.CharField("họ tên", max_length=120)
     aliases = models.CharField("tên gọi khác", max_length=200, blank=True)
     birth_year = models.PositiveSmallIntegerField("năm sinh", null=True, blank=True)
     hometown = models.CharField("quê quán", max_length=300, blank=True)
     unit = models.CharField("đơn vị", max_length=200, blank=True)
+    rank = models.CharField("cấp bậc", max_length=80, blank=True)
+    position = models.CharField("chức vụ", max_length=120, blank=True)
+    enlist_date = models.CharField("ngày nhập ngũ", max_length=40, blank=True)
     death_year = models.PositiveSmallIntegerField("năm hy sinh", null=True, blank=True)
-    cemetery = models.CharField("nghĩa trang", max_length=200, blank=True)
+    death_date = models.CharField("ngày hy sinh", max_length=40, blank=True)
+    death_reason = models.CharField("lý do hy sinh", max_length=300, blank=True)
+    death_place = models.CharField("nơi hy sinh", max_length=500, blank=True)
+    cemetery = models.CharField("nơi an táng", max_length=500, blank=True)
     grave_location = models.CharField("vị trí mộ", max_length=120, blank=True)
+    relics = models.TextField("di vật", blank=True)
+    burial_story = models.TextField("lời kể về vị trí chôn cất", blank=True)
+
+    # --- Nguồn gốc dữ kiện ---
     source = models.CharField("nguồn dữ liệu", max_length=200)
     source_ref = models.CharField("mã trong nguồn", max_length=100, blank=True)
+    source_url = models.URLField("đường dẫn bản gốc", max_length=500, blank=True)
+    source_kind = models.CharField("loại nguồn", max_length=10, choices=SourceKind.choices, default=SourceKind.OFFICIAL)
+    reporting_org = models.CharField("đơn vị tiếp nhận thông tin", max_length=200, blank=True)
+    provider_name = models.CharField("người cung cấp", max_length=120, blank=True)
+    provider_role = models.CharField("vai trò người cung cấp", max_length=12, blank=True)
+    provider_birth_year = models.PositiveSmallIntegerField("năm sinh người cung cấp", null=True, blank=True)
+    provider_detail = models.CharField("cấp bậc/chức vụ/đơn vị người cung cấp", max_length=300, blank=True)
+    # Liên hệ người cung cấp: chỉ người kiểm duyệt thấy, không trả qua API công khai
+    provider_phone = models.CharField("điện thoại người cung cấp (riêng tư)", max_length=60, blank=True)
+    provider_address = models.CharField("địa chỉ người cung cấp (riêng tư)", max_length=300, blank=True)
+    raw = models.JSONField("nội dung gốc", default=dict, blank=True)
+    collected_at = models.DateTimeField("thời điểm thu thập", null=True, blank=True)
+    verification = models.CharField("trạng thái xác minh", max_length=10, choices=Verification.choices,
+                                    default=Verification.UNVERIFIED, db_index=True)
+    verified_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    verification_note = models.CharField("ghi chú xác minh", max_length=500, blank=True)
+
+    search_text = models.TextField(editable=False, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True, db_index=True)
 
@@ -24,9 +65,20 @@ class MartyrRecord(models.Model):
         verbose_name = "bản ghi liệt sĩ (nguồn)"
         verbose_name_plural = "bản ghi liệt sĩ (nguồn)"
         unique_together = ("source", "source_ref")
+        ordering = ["full_name"]
 
     def __str__(self):
         return f"{self.full_name} ({self.source})"
+
+    SEARCH_FIELDS = ("full_name", "aliases", "hometown", "unit", "rank", "position", "death_place",
+                     "death_reason", "cemetery", "grave_location", "relics", "burial_story", "provider_name")
+
+    def save(self, *args, **kwargs):
+        from .normalize import norm
+        text = " ".join(str(getattr(self, f) or "") for f in self.SEARCH_FIELDS)
+        years = " ".join(str(y) for y in (self.birth_year, self.death_year) if y)
+        self.search_text = " " + norm(text + " " + years) + " "
+        super().save(*args, **kwargs)
 
     def full_text(self) -> str:
         return "\n".join(
@@ -100,6 +152,7 @@ class MatchItem(models.Model):
     death_year = models.PositiveSmallIntegerField(null=True, blank=True)
     # dạng "|ha-noi|ninh-binh|" để lọc bằng contains trên mọi CSDL
     province_keys = models.CharField(max_length=200, blank=True, db_index=True)
+    old_provinces = models.JSONField(default=list, help_text="Tỉnh cũ (trước 2025) để so khớp chính xác")
     district = models.CharField(max_length=100, blank=True)
     commune = models.CharField(max_length=100, blank=True)
     units = models.JSONField(default=list)

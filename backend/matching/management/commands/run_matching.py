@@ -2,6 +2,7 @@
 
     python manage.py run_matching              # chạy một lần (mỗi 15-60 phút)
     python manage.py run_matching --nightly    # quét lại với ngưỡng thấp hơn (ban đêm)
+    python manage.py run_matching --full       # dựng lại toàn bộ sau khi đổi cách chuẩn hóa/nhập dữ liệu
     python manage.py run_matching --loop 900   # chạy liên tục, nghỉ 900 giây giữa các lần
 """
 import logging
@@ -20,12 +21,13 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--nightly", action="store_true")
+        parser.add_argument("--full", action="store_true", help="Dựng lại hồ sơ mọi bài/bản ghi (sau khi đổi chuẩn hóa)")
         parser.add_argument("--loop", type=int, default=0, help="Số giây nghỉ giữa các lần chạy")
         parser.add_argument("--nightly-hour", type=int, default=2, help="Giờ chạy quét đêm khi dùng --loop")
 
     def handle(self, *args, **opts):
         if not opts["loop"]:
-            self.stdout.write(str(pipeline.run(nightly=opts["nightly"])))
+            self.stdout.write(str(pipeline.run(nightly=opts["nightly"], full=opts["full"])))
             return
         last_nightly = None
         while True:

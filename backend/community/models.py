@@ -7,11 +7,28 @@ from matching.normalize import norm, scam_hits
 User = settings.AUTH_USER_MODEL
 
 
+class ProviderRole(models.TextChoices):
+    """Vai trò của người dùng/người cung cấp thông tin (theo phân tích nghiệp vụ)."""
+    RELATIVE = "relative", "Thân nhân liệt sĩ"
+    VETERAN = "veteran", "Cựu chiến binh"
+    WITNESS = "witness", "Nhân chứng"
+    CARETAKER = "caretaker", "Người quản lý nghĩa trang/khu mộ"
+    VOLUNTEER = "volunteer", "Tình nguyện viên"
+    OTHER = "other", "Khác"
+
+
+class ReviewStatus(models.TextChoices):
+    PENDING = "pending", "Chờ kiểm duyệt"
+    APPROVED = "approved", "Đã duyệt"
+    REJECTED = "rejected", "Bị từ chối"
+
+
 class Profile(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="profile")
     display_name = models.CharField("tên hiển thị", max_length=80)
     # Số điện thoại không bao giờ trả về qua API công khai; chỉ admin trung gian thấy.
     phone = models.CharField("số điện thoại", max_length=20, blank=True)
+    role = models.CharField("vai trò", max_length=12, choices=ProviderRole.choices, default=ProviderRole.RELATIVE)
     fcm_token = models.CharField(max_length=512, blank=True)
     accepted_terms_at = models.DateTimeField("đồng ý điều khoản lúc", null=True, blank=True)
 
@@ -38,6 +55,17 @@ class Post(models.Model):
     status = models.CharField("trạng thái", max_length=10, choices=Status.choices, default=Status.ACTIVE)
     title = models.CharField("tiêu đề", max_length=200)
     body = models.TextField("nội dung", blank=True)
+    poster_role = models.CharField("vai trò người đăng", max_length=12, choices=ProviderRole.choices,
+                                   default=ProviderRole.RELATIVE)
+    # Thông tin liên hệ người đăng tự cung cấp: chỉ người kiểm duyệt thấy
+    contact_info = models.CharField("thông tin liên hệ (riêng tư)", max_length=200, blank=True)
+
+    # --- Kiểm duyệt trước khi đưa vào kho tìm kiếm ---
+    review_status = models.CharField("kiểm duyệt", max_length=10, choices=ReviewStatus.choices,
+                                     default=ReviewStatus.PENDING, db_index=True)
+    reviewed_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    review_note = models.CharField("ghi chú kiểm duyệt", max_length=500, blank=True)
 
     # --- Thông tin liệt sĩ (dùng chung cho cả hai loại form) ---
     martyr_name = models.CharField("họ tên liệt sĩ", max_length=120, blank=True)
@@ -49,10 +77,14 @@ class Post(models.Model):
     father_name = models.CharField("tên cha", max_length=120, blank=True)
     mother_name = models.CharField("tên mẹ", max_length=120, blank=True)
     unit = models.CharField("đơn vị", max_length=200, blank=True)
+    rank = models.CharField("cấp bậc", max_length=80, blank=True)
+    position = models.CharField("chức vụ", max_length=120, blank=True)
+    enlist_date = models.CharField("ngày nhập ngũ", max_length=40, blank=True)
     enlist_year = models.PositiveSmallIntegerField("năm nhập ngũ", null=True, blank=True)
     death_year = models.PositiveSmallIntegerField("năm hy sinh", null=True, blank=True)
     death_date = models.CharField("ngày hy sinh", max_length=40, blank=True)
     death_place = models.CharField("nơi hy sinh", max_length=200, blank=True)
+    death_reason = models.CharField("lý do hy sinh", max_length=200, blank=True)
     known_burial = models.CharField("nơi an táng đã biết", max_length=200, blank=True)
 
     # --- Chỉ dùng cho bài cung cấp thông tin ---
@@ -61,6 +93,11 @@ class Post(models.Model):
     inscription = models.TextField("thông tin trên bia", blank=True)
     gps_lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     gps_lng = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+
+    # --- Di vật & lời kể (đưa vào dữ liệu tìm kiếm) ---
+    relics = models.TextField("di vật", blank=True, help_text="Di vật chôn cùng hoặc còn giữ: tăng, bi đông, bút, thư…")
+    burial_story = models.TextField("lời kể về vị trí chôn cất", blank=True,
+                                    help_text="Lời kể của đồng đội/nhân chứng: địa hình, mốc, cách chôn…")
 
     # --- Chuẩn hóa để tìm kiếm & kiểm duyệt ---
     search_text = models.TextField(editable=False, blank=True)
@@ -76,13 +113,18 @@ class Post(models.Model):
         verbose_name_plural = "bài đăng"
         indexes = [models.Index(fields=["kind", "status"])]
 
+    @property
+    def is_public(self) -> bool:
+        return self.review_status == ReviewStatus.APPROVED and self.status != self.Status.HIDDEN
+
     def __str__(self):
         return f"#{self.pk} {self.title}"
 
     TEXT_FIELDS = (
         "title", "body", "martyr_name", "aliases", "hometown_commune", "hometown_district",
         "hometown_province", "father_name", "mother_name", "unit", "death_place",
-        "known_burial", "cemetery", "grave_location", "inscription",
+        "known_burial", "cemetery", "grave_location", "inscription", "rank", "position",
+        "death_reason", "relics", "burial_story",
     )
 
     def full_text(self) -> str:

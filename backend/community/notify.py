@@ -63,3 +63,23 @@ def notify(user, kind: str, title: str, body: str = "", actor=None, **data) -> N
     n = Notification.objects.create(user=user, kind=kind, title=title, body=body, data=data)
     push(n)
     return n
+
+
+def notify_moderators_new_post(post) -> int:
+    """Báo cho kiểm duyệt viên có bài mới chờ duyệt (kiểm duyệt trước khi vào kho tìm kiếm)."""
+    from django.contrib.auth import get_user_model
+    from django.db.models import Q
+
+    from .roles import ADMIN_GROUP, MODERATOR_GROUP
+
+    mods = get_user_model().objects.filter(is_active=True).filter(
+        Q(is_superuser=True) | Q(groups__name__in=[MODERATOR_GROUP, ADMIN_GROUP])
+    ).distinct()
+    n = 0
+    for m in mods:
+        if m.pk == post.author_id:
+            continue
+        notify(m, Notification.Kind.SYSTEM, "Bài mới chờ kiểm duyệt", post.title[:150],
+               post_id=post.pk, review=True)
+        n += 1
+    return n
