@@ -13,7 +13,7 @@ class MartyrRecord(models.Model):
 
     class SourceKind(models.TextChoices):
         OFFICIAL = "official", "Nguồn chính thống (cơ quan nhà nước)"
-        COMMUNITY = "community", "Người dùng cung cấp"
+        COMMUNITY = "community", "Nguồn cộng đồng (website, nhóm tình nguyện)"
 
     class Verification(models.TextChoices):
         UNVERIFIED = "unverified", "Chưa xác minh"
@@ -36,6 +36,9 @@ class MartyrRecord(models.Model):
     grave_location = models.CharField("vị trí mộ", max_length=120, blank=True)
     relics = models.TextField("di vật", blank=True)
     burial_story = models.TextField("lời kể về vị trí chôn cất", blank=True)
+    father_name = models.CharField("tên cha", max_length=120, blank=True)
+    mother_name = models.CharField("tên mẹ", max_length=120, blank=True)
+    relatives = models.CharField("người thân (nguyên văn)", max_length=300, blank=True)
 
     # --- Nguồn gốc dữ kiện ---
     source = models.CharField("nguồn dữ liệu", max_length=200)
@@ -71,7 +74,7 @@ class MartyrRecord(models.Model):
         return f"{self.full_name} ({self.source})"
 
     SEARCH_FIELDS = ("full_name", "aliases", "hometown", "unit", "rank", "position", "death_place",
-                     "death_reason", "cemetery", "grave_location", "relics", "burial_story")
+                     "death_reason", "cemetery", "grave_location", "relics", "burial_story", "relatives")
 
     def save(self, *args, **kwargs):
         from .normalize import norm

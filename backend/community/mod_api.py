@@ -126,10 +126,12 @@ def search(request):
         posts = apply_text_query(apply_filters(posts, p, ("birth_year", "death_year", "enlist_year")),
                                  p.get("q", ""), "-created_at").select_related("author__profile")
         posts = posts.annotate(comment_count=Count("comments", filter=Q(comments__is_hidden=False)))
-    if source in ("all", "official"):
-        records = _records_qs(p)
-        if source == "official":
-            records = records.filter(source_kind=MartyrRecord.SourceKind.OFFICIAL)
+    # Bản ghi nguồn: "official" = cơ quan nhà nước; "community" = website/nhóm tình nguyện tổng hợp
+    records = _records_qs(p)
+    if source == "official":
+        records = records.filter(source_kind=MartyrRecord.SourceKind.OFFICIAL)
+    elif source == "community":
+        records = records.filter(source_kind=MartyrRecord.SourceKind.COMMUNITY)
     n_posts, n_records = posts.count(), records.count()
     start, end = (page - 1) * size, page * size
     results = []

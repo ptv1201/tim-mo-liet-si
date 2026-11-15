@@ -59,6 +59,8 @@ class Command(BaseCommand):
             self.stdout.write(self.style.WARNING(f"Tài khoản kiểm duyệt: admin@demo.vn / mật khẩu: {pw}"))
         else:
             self.stdout.write("Admin mẫu đã tồn tại. Chạy lại với --reset-admin-password để lấy mật khẩu mới.")
+        if opts["reset_admin_password"]:
+            return  # chỉ đặt lại mật khẩu, KHÔNG tạo lại bài/người dùng/bản ghi mẫu
         a, _ = _user("thannhan@demo.vn", "Gia đình bác An", password="demo-matkhau-1")
         b, _ = _user("tinhnguyen@demo.vn", "Nhóm tình nguyện Trường Sơn", password="demo-matkhau-2")
         if Post.objects.filter(author=a).exists():

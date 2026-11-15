@@ -34,6 +34,18 @@ Kết quả trên dữ liệu thật:
 - Khoảng **1.470 cặp nghi trùng**: cùng tên, cùng quê, năm hy sinh lệch tối đa 1 năm; khoảng 2/3 là cùng một người khai báo hai lần. Theo yêu cầu nghiệp vụ, kiểm duyệt viên phải xác nhận trước khi gộp.
 - **So khớp theo tỉnh cũ trước, tỉnh mới sau.** Dữ liệu liệt sĩ ghi quê theo tên thời đó, nên "Thái Bình" và "Hưng Yên" (từ 2025 đều thuộc Hưng Yên) bị coi là khác nơi, còn "Hà Nam Ninh" thì khớp với "Nam Định".
 
+### Nguồn thứ hai: nguoiduado.vn (7.183 liệt sĩ, 5 đơn vị)
+
+```bash
+cd crawler
+python crawl_nguoiduado.py                       # Selenium, ~10 phút -> ../crawl_data/nguoiduado_all.csv
+cd ../backend
+.venv/Scripts/python manage.py import_nguoiduado ../crawl_data/nguoiduado_all.csv
+.venv/Scripts/python manage.py run_matching --full
+```
+
+Trang là ứng dụng AngularJS nên crawler dùng Selenium. Bảng chỉ hiện 4 cột, nên crawler đọc dữ liệu đầy đủ của từng dòng từ scope AngularJS, không phải mở từng trang chi tiết. Chạy lại thì crawler tiếp tục từ trang đang dở. Nguồn này có **đơn vị chiến đấu thật** (VD `C244 F312`, `c2, d1, e141`) và tên cha/mẹ, giúp so khớp tốt hơn. Một số ngày là số ngày kiểu Excel (`26396` = 07/04/1972) và được tự chuyển đổi. Vì là website tình nguyện tổng hợp, bản ghi được gắn nhãn **nguồn cộng đồng**, không phải chính thống.
+
 Muốn bỏ dữ liệu mẫu (bài/bản ghi giả do `seed_demo` tạo) khỏi cơ sở dữ liệu: `manage.py seed_demo --remove`.
 
 ## Tính năng

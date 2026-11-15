@@ -108,6 +108,7 @@ fun JSONObject.toRecord() = MartyrRecord(
     position = str("position"), enlistDate = str("enlist_date"), deathDate = str("death_date"),
     deathReason = str("death_reason"), deathPlace = str("death_place"), cemetery = str("cemetery"),
     graveLocation = str("grave_location"), relics = str("relics"), burialStory = str("burial_story"),
+    fatherName = str("father_name"), motherName = str("mother_name"), relatives = str("relatives"),
     source = str("source"), sourceUrl = str("source_url"), isOfficial = str("source_kind") == "official",
     sourceKindLabel = str("source_kind_label"), reportingOrg = str("reporting_org"),
     providerName = str("provider_name"), providerRoleLabel = str("provider_role_label"),

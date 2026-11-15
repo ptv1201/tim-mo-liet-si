@@ -161,3 +161,15 @@ class PipelineTests(TestCase):
         dup = MatchPair.objects.filter(item_a__kind="record", item_b__kind="record")
         self.assertEqual(dup.count(), 1)
         self.assertEqual(dup.get().status, MatchPair.Status.PENDING)
+
+    def test_duplicate_requires_near_identical_name(self):
+        MartyrRecord.objects.create(full_name="Nguyễn Văn Sơn", death_year=1972, hometown="Yên Định, Thanh Hóa",
+                                    source="a", source_ref="1")
+        MartyrRecord.objects.create(full_name="Nguyễn Như Sơn", death_year=1972, hometown="Yên Định, Thanh Hóa",
+                                    source="b", source_ref="2")
+        MartyrRecord.objects.create(full_name="Nguyễn Văn Sơn", death_year=1972, hometown="Thanh Hoá",
+                                    source="b", source_ref="3")
+        pipeline.run()
+        dup = MatchPair.objects.filter(item_a__kind="record", item_b__kind="record", status=MatchPair.Status.PENDING)
+        names = {frozenset((p.item_a.record.source_ref, p.item_b.record.source_ref)) for p in dup}
+        self.assertEqual(names, {frozenset(("1", "3"))})

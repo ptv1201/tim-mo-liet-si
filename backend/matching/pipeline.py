@@ -19,6 +19,7 @@ from community.models import Comment, Post
 from . import llm
 from .extract import content_hash, current_version, extract_text, stable_json_hash
 from .models import Extraction, JobState, MartyrRecord, MatchItem, MatchPair, SourceType
+from .places import PROVINCE_ALIASES
 from .normalize import (
     given_name, norm, norm_name, norm_place, old_province_keys, province_keys, redact_pii, split_aliases,
     unit_codes,
@@ -103,7 +104,8 @@ def parse_hometown(text: str) -> tuple[str, str, str]:
     """Tách "xã A, huyện B, tỉnh C" -> (xã, huyện, tỉnh) đã chuẩn hóa (có thể rỗng)."""
     commune = district = province = ""
     unlabeled = []
-    for part in re.split(r"[,\-–;]", text or ""):
+    # Tách theo , - – ; / ("Mai Lâm/Đông Anh, Hà Nội")
+    for part in re.split(r"[,\-–;/]", text or ""):
         n = norm(part)
         if not n or re.search(r"\d|\b(don vi|hy sinh|sinh nam|nhap ngu)\b", n):
             continue
@@ -113,6 +115,13 @@ def parse_hometown(text: str) -> tuple[str, str, str]:
             district = norm_place(n)
         elif re.match(r"^(tinh|thanh pho|tp)\b", n) or province_keys(n):
             province = n
+            # "Thọ Xuân Thanh Hoá" viết liền: phần đứng trước tên tỉnh là huyện
+            rest = " " + norm_place(n) + " "
+            for alias in sorted(PROVINCE_ALIASES, key=len, reverse=True):
+                rest = rest.replace(" " + alias + " ", " ")
+            rest = rest.strip()
+            if rest and len(rest.split()) <= 4 and rest not in ("tinh", "tp", "thanh pho"):
+                unlabeled.append(rest)
         elif len(n.split()) <= 4:
             unlabeled.append(n)
     # "quê Hải Hậu, Nam Định": phần không ghi cấp đứng trước tỉnh thường là huyện
@@ -202,7 +211,8 @@ def upsert_item_for_post(post: Post) -> MatchItem:
 def upsert_item_for_record(rec: MartyrRecord) -> MatchItem:
     commune, district, _ = parse_hometown(rec.hometown)
     keys = _keys(rec.full_name, split_aliases(rec.aliases), rec.birth_year, rec.death_year,
-                 province_keys(rec.hometown), district, commune, unit_codes(rec.unit), [], rec.cemetery,
+                 province_keys(rec.hometown), district, commune, unit_codes(rec.unit),
+                 [rec.father_name, rec.mother_name], rec.cemetery,
                  old_province_keys(rec.hometown))
     item = getattr(rec, "match_item", None) or MatchItem(record=rec, kind=MatchItem.Kind.RECORD)
     return _save_item(item, keys)
@@ -321,7 +331,12 @@ def process_dirty(threshold: float | None = None, only_dirty: bool = True) -> di
                     one_word = min(len(item.norm_name.split()), len(cand.norm_name.split())) < 2
                     if one_word and item.record.provider_name != cand.record.provider_name:
                         same_place = False
-                    if not same_place:
+                    # Gộp bản ghi cần họ tên gần như giống hệt: "Nguyễn Văn Sơn" ≠ "Nguyễn Như Sơn",
+                    # "Nguyễn Văn Dũng" ≠ "Lý Văn Dũng" dù cùng quê, cùng năm
+                    same_name = (f.get("name") or 0) >= 0.95
+                    # Cả hai đều ghi huyện mà khác nhau (Thọ Xuân vs Hoằng Hóa) thì không phải một người
+                    district_conflict = f.get("district") is not None and f["district"] < 0.6
+                    if not same_place or not same_name or district_conflict:
                         s = min(s, dup_threshold - 1)
                     breakdown["duplicate_check"] = True
                     if s < dup_threshold and not MatchPair.objects.filter(

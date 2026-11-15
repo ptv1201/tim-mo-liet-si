@@ -101,7 +101,7 @@ _UNIT_PATTERNS = [
     (re.compile(r"\b(?:tieu doan|d)\s*(\d+[a-z]?)\b"), "d"),
     (re.compile(r"\b(?:lu doan)\s*(\d+[a-z]?)\b"), "ld"),
     (re.compile(r"\b(?:dai doan)\s*(\d+[a-z]?)\b"), "dd"),
-    (re.compile(r"\b(?:quan doan)\s*(\d+[a-z]?)\b"), "qd"),
+    (re.compile(r"\b(?:quan doan|qd)\s*(\d+[a-z]?)\b"), "qd"),  # "qđ4" -> "qd4"
     (re.compile(r"\b(?:c|dai doi)\s*(\d+[a-z]?)\b"), "c"),
 ]
 

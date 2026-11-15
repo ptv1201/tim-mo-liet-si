@@ -51,7 +51,7 @@ enum class ReviewStatus(val code: String, val label: String) {
 enum class SourceFilter(val code: String, val label: String) {
     ALL("all", "Tất cả"),
     OFFICIAL("official", "Chính thống"),
-    COMMUNITY("community", "Người dùng cung cấp"),
+    COMMUNITY("community", "Cộng đồng"),
 }
 
 data class User(
@@ -147,6 +147,9 @@ data class MartyrRecord(
     val graveLocation: String,
     val relics: String,
     val burialStory: String,
+    val fatherName: String = "",
+    val motherName: String = "",
+    val relatives: String = "",
     val source: String,
     val sourceUrl: String,
     val isOfficial: Boolean,

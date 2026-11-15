@@ -109,7 +109,7 @@ fun SearchScreen(
                         }
                     }
                     Text(
-                        "${s.countRecords} bản ghi chính thống · ${s.countPosts} bài người dùng",
+                        "${s.countRecords} bản ghi liệt sĩ · ${s.countPosts} bài người dùng",
                         style = MaterialTheme.typography.labelMedium,
                     )
                 }
@@ -170,7 +170,7 @@ fun RecordCard(r: MartyrRecord, onClick: () -> Unit) {
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (r.isOfficial) "Nguồn chính thống" else "Bản ghi cộng đồng", style = MaterialTheme.typography.labelMedium,
+                Text(if (r.isOfficial) "Nguồn chính thống" else "Nguồn cộng đồng · ${r.reportingOrg}", style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.secondary)
                 if (r.verification == "verified") LabelBadge("Đã xác minh", Color(0xFF1A7F37))
             }
