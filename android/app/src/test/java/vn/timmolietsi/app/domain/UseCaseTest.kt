@@ -81,3 +81,39 @@ class UseCaseTest {
         assertEquals(false, manage(5, UserAction.LOCK, "spam").isActive)
     }
 }
+
+class AppVersionTest {
+    private val check = vn.timmolietsi.app.domain.usecase.CheckAppVersionUseCase()
+    private val cfg = vn.timmolietsi.app.domain.model.AppConfig(minVersionCode = 3, latestVersionCode = 5)
+
+    @Test fun `ban qua cu bi bat buoc cap nhat`() =
+        assertEquals(vn.timmolietsi.app.domain.usecase.UpdateNeed.REQUIRED, check(2, cfg))
+
+    @Test fun `ban cu hon ban moi nhat chi nhac nhe`() =
+        assertEquals(vn.timmolietsi.app.domain.usecase.UpdateNeed.OPTIONAL, check(4, cfg))
+
+    @Test fun `ban moi nhat khong nhac`() =
+        assertEquals(vn.timmolietsi.app.domain.usecase.UpdateNeed.NONE, check(5, cfg))
+}
+
+class CompletenessTest {
+    @Test fun `ho ten va hai thong tin chinh la du`() {
+        val s = vn.timmolietsi.app.presentation.post.EditPostState(fields = mapOf(
+            vn.timmolietsi.app.presentation.post.FormField.MARTYR_NAME to "Nguyễn Văn An",
+            vn.timmolietsi.app.presentation.post.FormField.BIRTH_YEAR to "1950",
+            vn.timmolietsi.app.presentation.post.FormField.PROVINCE to "Nam Định",
+        ))
+        assertTrue(s.completeness.sufficient)
+        assertEquals(3, s.completeness.filled)
+        assertEquals(listOf("Đơn vị", "Nơi an táng"), s.completeness.missing)
+    }
+
+    @Test fun `thieu ho ten thi chua du`() {
+        val s = vn.timmolietsi.app.presentation.post.EditPostState(fields = mapOf(
+            vn.timmolietsi.app.presentation.post.FormField.BIRTH_YEAR to "1950",
+            vn.timmolietsi.app.presentation.post.FormField.PROVINCE to "Nam Định",
+            vn.timmolietsi.app.presentation.post.FormField.UNIT to "E24",
+        ))
+        assertTrue(!s.completeness.sufficient)
+    }
+}

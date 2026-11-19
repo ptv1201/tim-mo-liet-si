@@ -271,6 +271,14 @@ def roles(request):
 
 @api_view(["GET"])
 @permission_classes([permissions.AllowAny])
+def app_config(request):
+    """Cấu hình app do máy chủ quyết định (phiên bản tối thiểu, lời khuyên đăng bài, thông báo chung)."""
+    from .app_config import get_config
+    return Response(get_config())
+
+
+@api_view(["GET"])
+@permission_classes([permissions.AllowAny])
 def health(request):
     return Response({"ok": True})
 

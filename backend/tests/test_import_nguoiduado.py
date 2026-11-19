@@ -142,3 +142,62 @@ class MoLietSiImportTests(TestCase):
         pipeline.run()
         pending = MatchPair.objects.filter(status="pending")
         self.assertEqual({(pr.item_a.record or pr.item_b.record).source_ref for pr in pending}, {"1"})
+
+
+class IncrementalImportTests(TestCase):
+    """Nạp lại cùng một file chỉ thêm vài dòng: dữ liệu cũ không bị ghi lại."""
+    HDR = ["Gốc", "Mã", "Họ Tên", "Họ", "Tên Đệm", "Tên", "Năm sinh", "Ngày hi sinh", "Quê quán", "Xã", "Huyện",
+           "Tỉnh", "Đơn vị", "Cấp bậc", "Nghĩa trang", "Vị trí mộ"]
+
+    def _file(self, rows):
+        import openpyxl
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append([None, None, None, len(rows)])
+        ws.append(self.HDR)
+        for r in rows:
+            ws.append(r)
+        p = Path(tempfile.mkdtemp()) / "mo.xlsx"
+        wb.save(p)
+        return str(p)
+
+    def _row(self, ref, name, year="1950", cemetery="NTLS Trường Sơn"):
+        return ["", ref, name, "", "", "", year, "1972", "Hải Hậu - Nam Định", "", "", "", "E24", "", cemetery, ""]
+
+    def _run(self, path):
+        import io
+        out = io.StringIO()
+        call_command("import_mo_liet_si", path, stdout=out)
+        return out.getvalue()
+
+    def test_same_file_twice_writes_nothing_and_new_rows_only_added(self):
+        rows = [self._row("1", "Nguyễn Văn An"), self._row("2", "Trần Văn Bình")]
+        self._run(self._file(rows))
+        r1 = MartyrRecord.objects.get(source_ref="1")
+        stamp = r1.updated_at
+        out = self._run(self._file(rows))
+        self.assertIn("thêm 0, cập nhật 0, giữ nguyên 2", out)
+        self.assertEqual(MartyrRecord.objects.get(source_ref="1").updated_at, stamp)  # không ghi lại
+
+        out = self._run(self._file(rows + [self._row("3", "Lê Văn Cường")]))
+        self.assertIn("thêm 1, cập nhật 0, giữ nguyên 2", out)
+        self.assertEqual(MartyrRecord.objects.count(), 3)
+        self.assertEqual(MatchItem.objects.filter(record__isnull=False).count(), 3)
+
+    def test_changed_row_is_updated_and_rekeyed(self):
+        self._run(self._file([self._row("1", "Nguyễn Văn An")]))
+        item = MatchItem.objects.get(record__source_ref="1")
+        old_version = item.version
+        out = self._run(self._file([self._row("1", "Nguyễn Văn An", year="1951", cemetery="NTLS Đường 9")]))
+        self.assertIn("thêm 0, cập nhật 1", out)
+        r = MartyrRecord.objects.get(source_ref="1")
+        self.assertEqual((r.birth_year, r.cemetery), (1951, "NTLS Đường 9"))
+        item.refresh_from_db()
+        self.assertNotEqual(item.version, old_version)
+        self.assertEqual(item.birth_year, 1951)
+
+    def test_rows_missing_from_new_file_are_kept(self):
+        self._run(self._file([self._row("1", "Nguyễn Văn An"), self._row("2", "Trần Văn Bình")]))
+        out = self._run(self._file([self._row("1", "Nguyễn Văn An")]))
+        self.assertIn("1 bản ghi cũ không còn trong file (vẫn giữ)", out)
+        self.assertEqual(MartyrRecord.objects.count(), 2)

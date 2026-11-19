@@ -219,6 +219,15 @@ data class ModerationSummary(
     val unverifiedRecords: Int = 0,
 )
 
+/** Cấu hình do máy chủ quyết định: đổi được sau khi phát hành mà không cần ra bản app mới. */
+data class AppConfig(
+    val minVersionCode: Int = 1,
+    val latestVersionCode: Int = 1,
+    val updateUrl: String = "",
+    val announcement: String = "",
+    val postTips: List<String> = emptyList(),
+)
+
 /** Trạng thái lượt quét so khớp do quản trị viên bấm. */
 data class MatchingRun(
     val state: String = "idle",          // idle | running | done | failed

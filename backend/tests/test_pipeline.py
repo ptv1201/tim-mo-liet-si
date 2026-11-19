@@ -173,3 +173,20 @@ class PipelineTests(TestCase):
         dup = MatchPair.objects.filter(item_a__kind="record", item_b__kind="record", status=MatchPair.Status.PENDING)
         names = {frozenset((p.item_a.record.source_ref, p.item_b.record.source_ref)) for p in dup}
         self.assertEqual(names, {frozenset(("1", "3"))})
+
+    def test_llm_called_only_when_form_insufficient(self):
+        from unittest import mock
+        from django.test.utils import override_settings
+        from matching import llm
+        Post.objects.all().delete()
+        long_text = "Gia đình tìm mộ liệt sĩ, bác hy sinh ở chiến trường miền Nam, đơn vị không rõ, " * 3
+        full = approved_post(author=self.u1, kind="seeking", title="Tìm bác", body=long_text,
+                             martyr_name="Lê Văn Tư", birth_year=1950, hometown_province="Nghệ An")
+        thin = approved_post(author=self.u1, kind="seeking", title="Tìm bác", body=long_text)
+        with override_settings(DEEPSEEK={"API_KEY": "x", "BASE_URL": "http://llm.invalid", "MODEL": "deepseek-flash",
+                                         "TIMEOUT": 1}), \
+                mock.patch.object(llm, "chat_json", return_value={"relevant": True, "name": "Lê Văn Tư"}) as m:
+            pipeline.run()
+        self.assertEqual(m.call_count, 1)  # chỉ bài thiếu thông tin mới gọi LLM
+        self.assertTrue(Extraction.objects.get(source_type="post", source_id=thin.pk).used_llm)
+        self.assertFalse(Extraction.objects.get(source_type="post", source_id=full.pk).used_llm)

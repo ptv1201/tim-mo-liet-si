@@ -5,12 +5,14 @@ import vn.timmolietsi.app.data.local.SessionStore
 import vn.timmolietsi.app.data.remote.HttpClient
 import vn.timmolietsi.app.data.repository.AdminRepositoryImpl
 import vn.timmolietsi.app.data.repository.AuthRepositoryImpl
+import vn.timmolietsi.app.data.repository.ConfigRepositoryImpl
 import vn.timmolietsi.app.data.repository.ModerationRepositoryImpl
 import vn.timmolietsi.app.data.repository.NotificationRepositoryImpl
 import vn.timmolietsi.app.data.repository.PostRepositoryImpl
 import vn.timmolietsi.app.data.repository.SearchRepositoryImpl
 import vn.timmolietsi.app.domain.repository.AdminRepository
 import vn.timmolietsi.app.domain.repository.AuthRepository
+import vn.timmolietsi.app.domain.repository.ConfigRepository
 import vn.timmolietsi.app.domain.repository.ModerationRepository
 import vn.timmolietsi.app.domain.repository.NotificationRepository
 import vn.timmolietsi.app.domain.repository.PostRepository
@@ -38,6 +40,7 @@ class AppContainer(context: Context) {
     val notificationRepository: NotificationRepository = NotificationRepositoryImpl(http)
     val moderationRepository: ModerationRepository = ModerationRepositoryImpl(http)
     val adminRepository: AdminRepository = AdminRepositoryImpl(http)
+    val configRepository: ConfigRepository = ConfigRepositoryImpl(http)
 
     val login = LoginUseCase(authRepository)
     val register = RegisterUseCase(authRepository)

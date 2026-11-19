@@ -54,6 +54,8 @@ class MartyrRecord(models.Model):
     provider_phone = models.CharField("điện thoại người cung cấp (riêng tư)", max_length=60, blank=True)
     provider_address = models.CharField("địa chỉ người cung cấp (riêng tư)", max_length=300, blank=True)
     raw = models.JSONField("nội dung gốc", default=dict, blank=True)
+    # Mã băm nội dung dòng nguồn: nạp lại file thì dòng giống hệt được bỏ qua, chỉ dòng mới/đổi được ghi
+    row_hash = models.CharField("mã băm dòng nguồn", max_length=64, blank=True)
     collected_at = models.DateTimeField("thời điểm thu thập", null=True, blank=True)
     verification = models.CharField("trạng thái xác minh", max_length=10, choices=Verification.choices,
                                     default=Verification.UNVERIFIED, db_index=True)

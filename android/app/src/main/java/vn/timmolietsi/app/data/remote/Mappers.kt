@@ -3,6 +3,7 @@ package vn.timmolietsi.app.data.remote
 import org.json.JSONArray
 import org.json.JSONObject
 import vn.timmolietsi.app.domain.model.AdminUser
+import vn.timmolietsi.app.domain.model.AppConfig
 import vn.timmolietsi.app.domain.model.AppNotification
 import vn.timmolietsi.app.domain.model.Author
 import vn.timmolietsi.app.domain.model.Comment
@@ -160,6 +161,15 @@ fun JSONObject.toModerationSummary() = ModerationSummary(
     optInt("pending_posts"), optInt("pending_matches"), optInt("approved_unsent"), optInt("contact_requests"),
     optInt("open_reports"), optInt("flagged_posts"), optInt("unverified_records"),
 )
+
+fun JSONObject.toAppConfig(): AppConfig {
+    val tips = optJSONArray("post_tips")
+    return AppConfig(
+        minVersionCode = optInt("min_version_code", 1), latestVersionCode = optInt("latest_version_code", 1),
+        updateUrl = str("update_url"), announcement = str("announcement"),
+        postTips = if (tips == null) emptyList() else (0 until tips.length()).map { tips.getString(it) },
+    )
+}
 
 fun JSONObject.toMatchingRun(): MatchingRun {
     val stats = optJSONObject("stats")

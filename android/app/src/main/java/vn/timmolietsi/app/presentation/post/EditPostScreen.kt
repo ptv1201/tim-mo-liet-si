@@ -19,12 +19,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import vn.timmolietsi.app.domain.model.PostKind
 import vn.timmolietsi.app.domain.model.ProviderRole
+import vn.timmolietsi.app.presentation.app.LocalAppConfig
 import vn.timmolietsi.app.presentation.common.CollectEffects
 import vn.timmolietsi.app.presentation.common.ErrorText
 import vn.timmolietsi.app.presentation.common.Loading
@@ -95,6 +97,7 @@ fun EditPostScreen(editId: Long?, back: () -> Unit, onSaved: (Long) -> Unit) {
                 else "Ghi chính xác thông tin trên bia mộ, hoặc kể lại vị trí chôn cất. Không đăng số điện thoại công khai.",
                 style = MaterialTheme.typography.bodySmall,
             )
+            TipsCard(LocalAppConfig.current.postTips)
             OutlinedTextField(s.title, { vm.onAction(EditPostAction.Title(it)) }, Modifier.fillMaxWidth(),
                 label = { Text("Tiêu đề *") }, singleLine = true)
             SectionTitle("Thông tin liệt sĩ")
@@ -110,13 +113,19 @@ fun EditPostScreen(editId: Long?, back: () -> Unit, onSaved: (Long) -> Unit) {
             Input(Spec(FormField.BURIAL_STORY, "Lời kể về vị trí chôn cất: địa hình, mốc, cách chôn, ai kể…", multi = true),
                 s[FormField.BURIAL_STORY]) { vm.onAction(EditPostAction.Set(FormField.BURIAL_STORY, it)) }
             SectionTitle("Mô tả thêm")
+            Text(
+                if (s.completeness.sufficient) "Các ô chính đã đủ: phần này chỉ cần kể thêm điều chưa có ô để ghi."
+                else "Thông tin nào có ô riêng ở trên thì nên điền vào ô đó; phần mô tả dùng cho điều chưa có ô để ghi.",
+                style = MaterialTheme.typography.bodySmall,
+            )
             OutlinedTextField(s.body, { vm.onAction(EditPostAction.Body(it)) }, Modifier.fillMaxWidth(), minLines = 4,
-                label = { Text("Thư từ, giấy báo tử, lời kể của đồng đội…") })
+                label = { Text("Thư từ, giấy báo tử (chép lại chữ), lời kể của đồng đội…") })
             Input(Spec(FormField.CONTACT, "Liên hệ của bạn (chỉ người kiểm duyệt thấy, tùy chọn)"), s[FormField.CONTACT]) {
                 vm.onAction(EditPostAction.Set(FormField.CONTACT, it))
             }
             Text("Bài được người kiểm duyệt xem trước khi hiển thị công khai. Ảnh bia mộ/giấy tờ thêm ở màn hình chi tiết sau khi đăng.",
                 style = MaterialTheme.typography.bodySmall)
+            CompletenessBar(s.completeness)
             ErrorText(s.error)
             Button(enabled = !s.saving && s.title.isNotBlank(), modifier = Modifier.fillMaxWidth(),
                 onClick = { vm.onAction(EditPostAction.Save) }) { Text(if (editId == null) "Gửi bài" else "Lưu và gửi duyệt lại") }
@@ -131,4 +140,38 @@ private fun Input(spec: Spec, value: String, onChange: (String) -> Unit) {
         label = { Text(spec.label) }, singleLine = !spec.multi, minLines = if (spec.multi) 3 else 1,
         keyboardOptions = if (spec.number) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
     )
+}
+
+/** Lời khuyên đăng bài (lấy từ máy chủ, đổi được mà không cần cập nhật app). */
+@Composable
+private fun TipsCard(tips: List<String>) {
+    var open by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(true) }
+    androidx.compose.material3.Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("💡 Ghi thế nào để tìm nhanh, chính xác", style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f))
+                androidx.compose.material3.TextButton(onClick = { open = !open }) { Text(if (open) "Thu gọn" else "Xem") }
+            }
+            if (open) tips.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
+
+/** Thanh độ đầy đủ: cho người đăng biết bài đã đủ để hệ thống tự so khớp chưa. */
+@Composable
+private fun CompletenessBar(c: Completeness) {
+    val color = if (c.sufficient) androidx.compose.ui.graphics.Color(0xFF1A7F37) else androidx.compose.ui.graphics.Color(0xFF9A6700)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Đã điền ${c.filled}/${c.total} thông tin chính", style = MaterialTheme.typography.labelLarge, color = color)
+        androidx.compose.material3.LinearProgressIndicator(
+            progress = { c.filled.toFloat() / c.total }, modifier = Modifier.fillMaxWidth(), color = color,
+        )
+        Text(
+            if (c.sufficient) "Đủ để hệ thống tự so khớp ngay từ các ô đã điền."
+            else "Nên điền thêm: ${c.missing.joinToString(", ")}. Thiếu các ô này, hệ thống phải tự đọc phần mô tả "
+                + "nên kết quả kém chính xác và chậm hơn.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
 }

@@ -20,8 +20,8 @@ from datetime import datetime, timezone as dt_tz
 from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
-from django.db import transaction
 
+from matching.importing import RecordSync, row_hash
 from matching.models import MartyrRecord
 from matching.normalize import norm
 
@@ -123,13 +123,14 @@ class Command(BaseCommand):
         collected_at = datetime.fromtimestamp(path.stat().st_mtime, tz=dt_tz.utc)
         with path.open(encoding="utf-8-sig", newline="") as f:
             rows = list(csv.DictReader(f))
-        records, skipped = {}, 0
+        records, hashes, skipped = {}, {}, 0
         for row in rows:
             rec = to_record(row, collected_at)
             if not rec.full_name or not rec.source_ref:
                 skipped += 1
                 continue
             records[rec.source_ref] = rec  # ID trùng trong file: lấy dòng sau cùng
+            hashes[rec.source_ref] = row_hash(row)
         self.stdout.write(f"Đọc {len(rows)} dòng, hợp lệ {len(records)}, bỏ qua {skipped} (thiếu tên hoặc ID).")
         no_year = sum(1 for r in records.values() if not r.death_year)
         no_home = sum(1 for r in records.values() if not r.hometown)
@@ -137,18 +138,9 @@ class Command(BaseCommand):
         if dry_run:
             return
 
-        existing = dict(MartyrRecord.objects.filter(source=SOURCE).values_list("source_ref", "pk"))
-        new = [r for ref, r in records.items() if ref not in existing]
-        upd = []
-        for ref, r in records.items():
-            if ref in existing:
-                r.pk = existing[ref]
-                upd.append(r)
-        with transaction.atomic():
-            MartyrRecord.objects.bulk_create(new, batch_size=batch)
-            if upd:
-                MartyrRecord.objects.bulk_update(upd, UPDATE_FIELDS, batch_size=batch)
-        self.stdout.write(self.style.SUCCESS(
-            f"Đã nhập {len(new)} bản ghi mới, cập nhật {len(upd)}. "
-            "Chạy `python manage.py run_matching` để chuẩn hóa và so khớp."
-        ))
+        # Đồng bộ tăng dần: dòng giống hệt lần trước thì bỏ qua, chỉ dòng mới/đổi được ghi
+        sync = RecordSync(SOURCE, UPDATE_FIELDS, batch=batch, match_now=True, log=self.stdout.write)
+        for ref, rec in records.items():
+            sync.add(rec, hashes[ref])
+        st = sync.finish()
+        self.stdout.write(self.style.SUCCESS(f"Xong: {st.summary()} Bấm Quét so khớp để so các dòng mới/đổi."))

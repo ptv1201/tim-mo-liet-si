@@ -3,7 +3,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import path, reverse
 from django.utils.html import format_html
 
-from .models import AuditLog, Case, CaseMember, Extraction, MartyrRecord, MatchItem, MatchPair
+from .models import AuditLog, Case, CaseMember, Extraction, JobState, MartyrRecord, MatchItem, MatchPair
 from .presenters import compare_rows, pair_kind, side
 from .services import ModerationError, approve, mark_contact_shared, reject, send_notification
 
@@ -188,3 +188,10 @@ class AuditLogAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+@admin.register(JobState)
+class JobStateAdmin(admin.ModelAdmin):
+    """Trạng thái tác vụ và cấu hình: "app_config" (cấu hình app), "manual_run" (lượt quét), "llm_usage" (chi phí LLM)…"""
+    list_display = ["key", "updated_at"]
+    readonly_fields = ["updated_at"]

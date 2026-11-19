@@ -148,6 +148,13 @@ docker compose exec web python manage.py createsuperuser
 
 Caddy tự xin chứng chỉ HTTPS. Không còn worker quét định kỳ: quản trị viên bấm nút quét khi cần. Sao lưu bằng `deploy/backup.sh` qua crontab. Dữ liệu thật phải được chép lên VPS bằng tay (không có trong git), sau đó chạy `import_lietsi_ccb`.
 
+## Cập nhật sau khi phát hành
+
+Chi tiết trong [QUY_TRINH_DU_LIEU.md](QUY_TRINH_DU_LIEU.md) (quy trình dữ liệu, khi nào gọi DeepSeek và chi phí).
+
+- **Nhập tăng dần**: mỗi dòng nguồn có mã băm (`row_hash`). Nạp lại cùng file chỉ thêm vài dòng thì chỉ vài dòng đó được ghi. Dòng đổi nội dung được cập nhật. Dòng không còn trong file được giữ lại.
+- **App tự cập nhật**: dữ liệu luôn lấy từ máy chủ, màn hình tìm kiếm tự tải lại khi quay lại app. Lời khuyên đăng bài, thông báo chung và phiên bản tối thiểu được điều khiển qua `/api/app-config/` (Django admin → Job states → `app_config`). Bản app mới phát hành qua Google Play, nơi tự cập nhật.
+
 ## Chưa làm trong bản này
 
 - Thông báo đẩy FCM trên Android (backend đã sẵn sàng; app đang lấy thông báo qua API). Cần tạo dự án Firebase và thêm `google-services.json`.

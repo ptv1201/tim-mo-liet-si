@@ -27,7 +27,31 @@ data class EditPostState(
     val error: String? = null,
 ) {
     operator fun get(f: FormField) = fields[f].orEmpty()
+
+    /**
+     * Độ đầy đủ của các ô chính, cùng luật với máy chủ (matching.pipeline.form_is_sufficient):
+     * có họ tên + ít nhất 2 trong {năm sinh/hy sinh, quê quán, đơn vị, nơi an táng} thì hệ thống so khớp
+     * thẳng từ các ô, KHÔNG cần máy đọc lại phần mô tả (không tốn phí gọi AI).
+     */
+    val completeness: Completeness
+        get() {
+            val checks = listOf(
+                "Họ tên" to this[FormField.MARTYR_NAME].isNotBlank(),
+                "Năm sinh/hy sinh" to (this[FormField.BIRTH_YEAR].isNotBlank() || this[FormField.DEATH_YEAR].isNotBlank()),
+                "Quê quán" to listOf(FormField.COMMUNE, FormField.DISTRICT, FormField.PROVINCE).any { this[it].isNotBlank() },
+                "Đơn vị" to this[FormField.UNIT].isNotBlank(),
+                "Nơi an táng" to (this[FormField.CEMETERY].isNotBlank() || this[FormField.KNOWN_BURIAL].isNotBlank()),
+            )
+            val others = checks.drop(1).count { it.second }
+            return Completeness(
+                filled = checks.count { it.second }, total = checks.size,
+                missing = checks.filterNot { it.second }.map { it.first },
+                sufficient = checks[0].second && others >= 2,
+            )
+        }
 }
+
+data class Completeness(val filled: Int, val total: Int, val missing: List<String>, val sufficient: Boolean)
 
 sealed interface EditPostAction {
     data class Init(val editId: Long?) : EditPostAction

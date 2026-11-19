@@ -125,7 +125,7 @@ MATCHING = {
 DEEPSEEK = {
     "API_KEY": os.environ.get("DEEPSEEK_API_KEY", ""),
     "BASE_URL": os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
-    "MODEL": os.environ.get("DEEPSEEK_MODEL", "deepseek-chat"),
+    "MODEL": os.environ.get("DEEPSEEK_MODEL", "deepseek-flash"),
     "TIMEOUT": 60,
 }
 

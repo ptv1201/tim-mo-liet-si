@@ -151,12 +151,12 @@ def llm_extract(text: str) -> dict | None:
     return out
 
 
-def extract_text(text: str) -> tuple[dict, bool, bool]:
-    """Trả về (entities, used_llm, relevant)."""
+def extract_text(text: str, allow_llm: bool = True) -> tuple[dict, bool, bool]:
+    """Trả về (entities, used_llm, relevant). allow_llm=False: chỉ dùng luật (không tốn phí)."""
     if not is_relevant(text):
         return {}, False, False
     ent = rule_extract(text)
-    if _needs_llm(text, ent):
+    if allow_llm and _needs_llm(text, ent):
         try:
             got = llm_extract(text)
         except Exception:  # LLM lỗi không được làm hỏng pipeline

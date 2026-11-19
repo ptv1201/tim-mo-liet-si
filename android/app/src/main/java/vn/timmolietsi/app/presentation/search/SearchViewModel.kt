@@ -42,6 +42,8 @@ sealed interface SearchEffect {
     data object SessionExpired : SearchEffect
 }
 
+private const val REFRESH_AFTER_MS = 60_000L
+
 class SearchViewModel(
     private val search: SearchUseCase,
     private val searchRepo: SearchRepository,
@@ -51,6 +53,7 @@ class SearchViewModel(
 ) : MviViewModel<SearchState, SearchAction, SearchEffect>(SearchState()) {
 
     private var started = false
+    private var lastLoadedAt = 0L
 
     override fun onAction(action: SearchAction) {
         when (action) {
@@ -80,6 +83,9 @@ class SearchViewModel(
             started = true
             launch { val list = searchRepo.provinces(); setState { copy(provinces = list) } }
             load(reset = true)
+        } else if (System.currentTimeMillis() - lastLoadedAt > REFRESH_AFTER_MS) {
+            // Quay lại app sau một lúc: tự tải lại để luôn thấy dữ liệu mới nhất, không cần người dùng thao tác
+            load(reset = true)
         }
     }
 
@@ -88,6 +94,7 @@ class SearchViewModel(
         setState { copy(loading = true, error = null) }
         launch(onError = ::handle) {
             val res = search(currentState.query, page)
+            if (reset) lastLoadedAt = System.currentTimeMillis()
             setState {
                 copy(
                     items = if (reset) res.items else items + res.items, nextPage = res.nextPage,

@@ -46,13 +46,28 @@ def _set_watermark(key: str, ts: datetime):
     JobState.objects.update_or_create(key=key, defaults={"value": {"ts": ts.isoformat()}})
 
 
-def _extract_one(source_type: str, source_id: int, text: str, version: str) -> tuple[Extraction, bool]:
+def form_is_sufficient(post) -> bool:
+    """Bài đã điền đủ các ô chính của form thì KHÔNG gọi LLM đọc phần mô tả tự do (tiết kiệm phí).
+    Đủ = có họ tên + ít nhất 2 trong: năm sinh/năm hy sinh, quê quán, đơn vị, nơi an táng."""
+    if not post.martyr_name.strip():
+        return False
+    others = [
+        bool(post.birth_year or post.death_year),
+        bool(post.hometown_province or post.hometown_district or post.hometown_commune),
+        bool(post.unit),
+        bool(post.cemetery or post.known_burial),
+    ]
+    return sum(others) >= 2
+
+
+def _extract_one(source_type: str, source_id: int, text: str, version: str,
+                 allow_llm: bool = True) -> tuple[Extraction, bool]:
     """Trả về (extraction, changed). Không gọi lại trích xuất nếu nội dung và phiên bản không đổi."""
     h = content_hash(text)
     ex = Extraction.objects.filter(source_type=source_type, source_id=source_id).first()
     if ex and ex.content_hash == h and ex.extractor_version == version:
         return ex, False
-    entities, used_llm, relevant = extract_text(text)
+    entities, used_llm, relevant = extract_text(text, allow_llm=allow_llm)
     if ex is None:
         ex = Extraction(source_type=source_type, source_id=source_id)
     ex.content_hash, ex.extractor_version = h, version
@@ -72,7 +87,8 @@ def sync_extractions(full: bool = False) -> set[int]:
     posts = Post.objects.filter(Q(updated_at__gte=since) | ~Q(pk__in=extracted_posts))
     for post in posts.iterator():
         # Văn bản không đổi thì không trích xuất lại, nhưng trường form có thể đã sửa
-        _extract_one(SourceType.POST, post.pk, post.title + "\n" + post.body, version)
+        _extract_one(SourceType.POST, post.pk, post.title + "\n" + post.body, version,
+                     allow_llm=not form_is_sufficient(post))
         touched_posts.add(post.pk)
 
     extracted_comments = Extraction.objects.filter(source_type=SourceType.COMMENT).values("source_id")
@@ -407,7 +423,8 @@ def rerank_pending(limit: int = 50) -> int:
     n = 0
     for pair in pairs:
         try:
-            data = llm.chat_json(RERANK_SYSTEM_PROMPT, f"HỒ SƠ A:\n{_describe(pair.item_a)}\n\nHỒ SƠ B:\n{_describe(pair.item_b)}")
+            data = llm.chat_json(RERANK_SYSTEM_PROMPT, f"HỒ SƠ A:\n{_describe(pair.item_a)}\n\nHỒ SƠ B:\n{_describe(pair.item_b)}",
+                                 purpose="rerank")
         except Exception:
             log.exception("LLM rerank failed for pair %s", pair.pk)
             continue

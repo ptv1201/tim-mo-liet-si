@@ -65,7 +65,10 @@ fun SearchScreen(
         SearchViewModel(it.search, it.searchRepository, it.currentUser, it.notificationRepository, it.moderationRepository)
     }
     val s by vm.state.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { vm.onAction(SearchAction.Start) }
+    // Mỗi lần màn hình hiện lại (mở app, quay lại từ nền): làm mới số liệu, và tải lại danh sách nếu đã cũ
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        vm.onAction(SearchAction.Start)
+    }
     CollectEffects(vm.effects) { if (it == SearchEffect.SessionExpired) onSessionExpired() }
 
     Scaffold(

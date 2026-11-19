@@ -1,6 +1,7 @@
 package vn.timmolietsi.app.domain.repository
 
 import vn.timmolietsi.app.domain.model.AdminUser
+import vn.timmolietsi.app.domain.model.AppConfig
 import vn.timmolietsi.app.domain.model.AppNotification
 import vn.timmolietsi.app.domain.model.Comment
 import vn.timmolietsi.app.domain.model.MartyrRecord
@@ -80,6 +81,10 @@ interface ModerationRepository {
     /** Chỉ quản trị viên: xem trạng thái / bắt đầu quét so khớp ("quick" hoặc "deep"). */
     suspend fun matchingStatus(): MatchingRun
     suspend fun runMatching(mode: String): MatchingRun
+}
+
+interface ConfigRepository {
+    suspend fun appConfig(): AppConfig
 }
 
 interface AdminRepository {

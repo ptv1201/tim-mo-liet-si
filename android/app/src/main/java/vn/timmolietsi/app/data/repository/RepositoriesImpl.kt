@@ -5,6 +5,7 @@ import vn.timmolietsi.app.data.local.SessionStore
 import vn.timmolietsi.app.data.remote.HttpClient
 import vn.timmolietsi.app.data.remote.mapObjects
 import vn.timmolietsi.app.data.remote.toAdminUser
+import vn.timmolietsi.app.data.remote.toAppConfig
 import vn.timmolietsi.app.data.remote.toComment
 import vn.timmolietsi.app.data.remote.toJson
 import vn.timmolietsi.app.data.remote.toMatchReview
@@ -28,6 +29,7 @@ import vn.timmolietsi.app.domain.model.SearchQuery
 import vn.timmolietsi.app.domain.model.UserAction
 import vn.timmolietsi.app.domain.repository.AdminRepository
 import vn.timmolietsi.app.domain.repository.AuthRepository
+import vn.timmolietsi.app.domain.repository.ConfigRepository
 import vn.timmolietsi.app.domain.repository.ModerationRepository
 import vn.timmolietsi.app.domain.repository.NotificationRepository
 import vn.timmolietsi.app.domain.repository.PostRepository
@@ -146,6 +148,10 @@ class ModerationRepositoryImpl(private val http: HttpClient) : ModerationReposit
     override suspend fun matchingStatus() = http.getJson("mod/matching/").toMatchingRun()
     override suspend fun runMatching(mode: String) =
         JSONObject(http.post("mod/matching/", JSONObject().put("mode", mode))).toMatchingRun()
+}
+
+class ConfigRepositoryImpl(private val http: HttpClient) : ConfigRepository {
+    override suspend fun appConfig() = http.getJson("app-config/").toAppConfig()
 }
 
 class AdminRepositoryImpl(private val http: HttpClient) : AdminRepository {
