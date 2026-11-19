@@ -46,6 +46,20 @@ cd ../backend
 
 Trang là ứng dụng AngularJS nên crawler dùng Selenium. Bảng chỉ hiện 4 cột, nên crawler đọc dữ liệu đầy đủ của từng dòng từ scope AngularJS, không phải mở từng trang chi tiết. Chạy lại thì crawler tiếp tục từ trang đang dở. Nguồn này có **đơn vị chiến đấu thật** (VD `C244 F312`, `c2, d1, e141`) và tên cha/mẹ, giúp so khớp tốt hơn. Một số ngày là số ngày kiểu Excel (`26396` = 07/04/1972) và được tự chuyển đổi. Vì là website tình nguyện tổng hợp, bản ghi được gắn nhãn **nguồn cộng đồng**, không phải chính thống.
 
+### Nguồn thứ ba: nhóm Facebook (thử nghiệm, 500 bài)
+
+```bash
+cd crawler
+python crawl_facebook_group.py --limit 500        # lần đầu: tự đăng nhập trong cửa sổ Chrome mở ra
+cd ../backend
+.venv/Scripts/python manage.py import_facebook ../crawl_data/facebook
+```
+
+- Crawler che số điện thoại, email, số tài khoản, địa chỉ ngay khi lưu; không lưu tên hay link trang cá nhân người đăng (chỉ có mã ẩn danh). Phiên đăng nhập nằm ở `crawler/.chrome-profile/`, không đưa lên git.
+- Bài được nhập ở trạng thái **chờ kiểm duyệt**, đứng tên một tài khoản hệ thống đại diện cho nhóm, và ghi rõ nguồn cùng link bài gốc. Chỉ khi kiểm duyệt viên duyệt, bài mới hiện công khai và được đưa vào so khớp.
+- Lệnh nhập tự đoán loại bài ("tìm thân nhân liệt sĩ" là bài *cung cấp* thông tin) và tự trích họ tên. Họ tên chỉ được nhận khi trông giống tên người thật: bắt đầu bằng họ Việt Nam, không phải địa danh.
+- Đây là dữ liệu thử nghiệm. Trước khi công khai, cần sự đồng ý của quản trị viên nhóm hoặc người đăng.
+
 Muốn bỏ dữ liệu mẫu (bài/bản ghi giả do `seed_demo` tạo) khỏi cơ sở dữ liệu: `manage.py seed_demo --remove`.
 
 ## Tính năng

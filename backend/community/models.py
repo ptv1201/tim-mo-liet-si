@@ -67,6 +67,11 @@ class Post(models.Model):
     reviewed_at = models.DateTimeField(null=True, blank=True)
     review_note = models.CharField("ghi chú kiểm duyệt", max_length=500, blank=True)
 
+    # --- Bài nhập từ nguồn ngoài (VD nhóm Facebook): ghi rõ nguồn, chống nhập trùng ---
+    external_source = models.CharField("nguồn ngoài", max_length=200, blank=True)
+    external_ref = models.CharField("mã bài ở nguồn ngoài", max_length=100, blank=True, db_index=True)
+    external_url = models.URLField("link bài gốc", max_length=500, blank=True)
+
     # --- Thông tin liệt sĩ (dùng chung cho cả hai loại form) ---
     martyr_name = models.CharField("họ tên liệt sĩ", max_length=120, blank=True)
     aliases = models.CharField("tên gọi khác", max_length=200, blank=True)

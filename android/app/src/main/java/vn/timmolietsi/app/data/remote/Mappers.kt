@@ -80,6 +80,8 @@ fun JSONObject.toPost() = Post(
     privateContact = listOf(str("contact_info"), str("author_email"), str("author_phone"))
         .filter { it.isNotBlank() }.joinToString(" · "),
     scamKeywords = str("scam_keywords"),
+    externalSource = str("external_source"),
+    externalUrl = str("external_url"),
 )
 
 fun PostDraft.toJson(includeKind: Boolean): JSONObject {

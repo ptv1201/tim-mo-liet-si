@@ -75,3 +75,35 @@ class ImportTests(TestCase):
         c = APIClient()
         self.assertEqual(c.get("/api/search/", {"q": "le thi hoa", "source": "community"}).json()["count_records"], 1)
         self.assertEqual(c.get("/api/search/", {"q": "nguyen van hoa", "source": "official"}).json()["count_records"], 0)
+
+
+class FacebookImportTests(TestCase):
+    def test_guess_kind(self):
+        from community.management.commands.import_facebook import guess_kind
+        self.assertEqual(guess_kind("Gia đình tha thiết mong tìm mộ liệt sĩ Nguyễn Văn A"), "seeking")
+        self.assertEqual(guess_kind("THÔNG BÁO TÌM THÂN NHÂN LIỆT SĨ quê Hà Bắc"), "providing")
+        self.assertEqual(guess_kind("Xin chia sẻ hình ảnh nghĩa trang liệt sĩ Trường Sơn"), "providing")
+
+    def test_import_pending_with_source_and_images(self):
+        from community.models import Post
+        d = Path(tempfile.mkdtemp())
+        (d / "images").mkdir()
+        (d / "images" / "abc_1.jpg").write_bytes(b"\xff\xd8\xff\xd9")
+        with (d / "posts.csv").open("w", encoding="utf-8-sig", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["MaBai", "NhomID", "ThuTu", "MaNguoiDang", "NoiDung", "SoAnh", "TepAnh", "LinkBai", "ThoiDiemThuThap"])
+            w.writerow(["abc", "1", "1", "x", "Gia đình tôi có liệt sỹ Hoàng Tiến Tần, quê quán Móng Cái, sinh năm 1952, "
+                        "hy sinh năm 1972. Liên hệ 0912345678", "1", "abc_1.jpg",
+                        "https://www.facebook.com/groups/1/posts/2", ""])
+        with self.settings(MEDIA_ROOT=tempfile.mkdtemp()):
+            call_command("import_facebook", str(d))
+            call_command("import_facebook", str(d))
+        p = Post.objects.get(external_ref="abc")
+        self.assertEqual(Post.objects.count(), 1)
+        self.assertEqual(p.review_status, "pending")
+        self.assertEqual((p.martyr_name, p.birth_year, p.death_year), ("Hoàng Tiến Tần", 1952, 1972))
+        self.assertNotIn("0912345678", p.body)
+        self.assertEqual(p.images.count(), 1)
+        self.assertFalse(p.author.is_active)
+        # Chưa duyệt thì không hiện công khai
+        self.assertEqual(APIClient().get("/api/posts/").json()["count"], 0)

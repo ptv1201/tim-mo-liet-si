@@ -90,6 +90,9 @@ data class Post(
     /** Chỉ có khi kiểm duyệt viên xem */
     val privateContact: String = "",
     val scamKeywords: String = "",
+    /** Bài nhập từ nguồn ngoài (VD nhóm Facebook) */
+    val externalSource: String = "",
+    val externalUrl: String = "",
 ) {
     val statusLabel get() = when (status) { "resolved" -> "Đã tìm thấy"; "hidden" -> "Đã ẩn"; else -> "Đang mở" }
 }

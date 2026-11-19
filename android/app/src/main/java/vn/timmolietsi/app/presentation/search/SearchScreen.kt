@@ -141,7 +141,7 @@ fun PostCard(p: Post, onClick: () -> Unit) {
     Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clickable(onClick = onClick)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Người dùng · ${p.kind.label}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Text((if (p.externalSource.isNotBlank()) "Từ Facebook" else "Người dùng") + " · ${p.kind.label}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 if (p.reviewStatus != ReviewStatus.APPROVED) LabelBadge(p.reviewStatus.label, Color(0xFF9A6700))
                 if (p.status == "resolved") LabelBadge("Đã tìm thấy", Color(0xFF1A7F37))
                 if (p.scamFlag) FlagBadge()

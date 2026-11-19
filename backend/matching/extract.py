@@ -14,7 +14,7 @@ from .normalize import norm, norm_name, province_keys, redact_pii, split_aliases
 
 log = logging.getLogger(__name__)
 
-RULE_VERSION = "rules-v1"
+RULE_VERSION = "rules-v2"
 LLM_VERSION = "llm-v1"
 
 # Từ khóa cho thấy văn bản có thông tin hữu ích cho việc tìm mộ
@@ -50,6 +50,30 @@ def is_relevant(text: str) -> bool:
     return any(k in padded for k in _RELEVANT) or bool(years_in(text)) or bool(unit_codes(text))
 
 
+# Họ Việt Nam phổ biến (đã bỏ dấu) – dùng để loại các cụm viết hoa không phải tên người
+# như "Tỉnh Kon Tum", "Hồng Đức", "Gia Đình"…
+VN_SURNAMES = set("""
+nguyen tran le pham hoang huynh phan vu vo dang bui do ho ngo duong ly dinh luong trinh dao mai cao lam ha ta chu
+to doan vuong truong luu kieu thai quach lai tang trieu dam kim chau hua nong lo luc mac phung khong tu be dong doan
+nghiem giang tong vien duong than au diep ong trinh la la bach cu dieu han hau khuc lang lieu man ninh quan sam tieu
+tong ung vi thach lu phi khuat nham
+""".split())  # bỏ các họ hiếm dễ nhầm với chữ thường gặp: Hồng, Hoa, Văn, Công, Phương…
+# Cụm từ cho thấy đây là địa danh/đơn vị chứ không phải tên người
+_NOT_NAME_PHRASES = ("nghia trang", "mat tran", "su doan", "trung doan", "tieu doan", "dai doi", "gia dinh",
+                     "quan khu", "quan doan", "liet si", "tinh ", "huyen ", "thon ", "xa ", "thanh pho")
+
+
+def plausible_name(name: str) -> bool:
+    parts = (name or "").split()
+    if not 2 <= len(parts) <= 5 or not all(p[:1].isupper() for p in parts):
+        return False
+    n = norm(name).split()
+    if n[0] not in VN_SURNAMES:
+        return False
+    padded = " " + " ".join(n) + " "
+    return not any(" " + p in padded for p in _NOT_NAME_PHRASES)
+
+
 def rule_extract(text: str) -> dict:
     """Trích thông tin bằng luật. Trả về dict entities (có thể rỗng)."""
     ent: dict = {}
@@ -62,9 +86,11 @@ def rule_extract(text: str) -> dict:
     accentless_prefix = re.sub(r"\bBác\b|\bbác\b", "bac", accentless_prefix)
     accentless_prefix = re.sub(r"\bChú\b|\bchú\b", "chu", accentless_prefix)
     accentless_prefix = re.sub(r"\bÔng\b|\bông\b", "ong", accentless_prefix)
-    m = _NAME_AFTER.search(accentless_prefix)
-    if m:
-        ent["name"] = m.group(1).strip()
+    # Thử mọi cụm tên tìm được, lấy cụm đầu tiên trông giống họ tên người thật
+    for m in _NAME_AFTER.finditer(accentless_prefix):
+        if plausible_name(m.group(1)):
+            ent["name"] = m.group(1).strip()
+            break
 
     if m := _BIRTH.search(text):
         ent["birth_year"] = int(m.group(1))

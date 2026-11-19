@@ -112,6 +112,14 @@ fun PostDetailScreen(id: Long, back: () -> Unit, edit: () -> Unit) {
                     Text(p.title, style = MaterialTheme.typography.headlineSmall)
                     Text("${p.author.name}${p.posterRole?.let { " · ${it.label}" } ?: ""} · ${p.createdAt}",
                         style = MaterialTheme.typography.labelSmall)
+                    if (p.externalSource.isNotBlank()) {
+                        val uri = androidx.compose.ui.platform.LocalUriHandler.current
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Nguồn: ${p.externalSource}", style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.weight(1f))
+                            if (p.externalUrl.isNotBlank()) TextButton(onClick = { uri.openUri(p.externalUrl) }) { Text("Bài gốc") }
+                        }
+                    }
                     if (p.body.isNotBlank()) Text(p.body, Modifier.padding(vertical = 8.dp))
                 }
                 val m = p.martyr

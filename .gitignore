@@ -34,3 +34,6 @@ Thumbs.db
 
 # Dữ liệu thu thập có thông tin cá nhân (SĐT, địa chỉ người cung cấp): KHÔNG đưa lên git
 crawl_data/
+
+# Phiên đăng nhập Chrome của crawler Facebook
+crawler/.chrome-profile/
