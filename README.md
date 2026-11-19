@@ -54,7 +54,7 @@ Trang là ứng dụng AngularJS nên crawler dùng Selenium. Bảng chỉ hiệ
 
 - 583.582 ngôi mộ có tên (bỏ khoảng 2.000 dòng vô danh/không rõ tên và 19 mã trùng): nghĩa trang (100%), vị trí mộ (82%), ngày hy sinh (78%); chỉ 16% có quê quán.
 - Nhập theo lô và dựng sẵn khóa so khớp cho từng mộ. Lượt quét sau không phải xử lý lại 600.000 dòng; **bài tìm mộ tự tìm tới các mộ** khi được quét.
-- Mặc định gắn nhãn *nguồn cộng đồng*; khi đã xác nhận đây là dữ liệu của cơ quan nhà nước thì chạy lại với `--source-kind official`.
+- **Nguồn gốc file chưa rõ:** gắn nhãn *nguồn cộng đồng* và ghi chú "chưa xác minh" trên từng mộ (hiện trong app). Nếu sau này xác nhận là dữ liệu của cơ quan nhà nước, chạy lại với `--source-kind official`.
 - Vì phần lớn chỉ có tên và năm, luật so khớp đòi hỏi chặt hơn: **tên chính phải trùng hẳn**, họ khác bị trừ điểm, và chỉ trùng "tên + một mốc năm" thì chưa thành gợi ý.
 
 ### Nguồn thứ ba: nhóm Facebook (thử nghiệm, 500 bài)

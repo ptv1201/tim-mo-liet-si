@@ -163,6 +163,7 @@ data class MartyrRecord(
     val providerDetail: String,
     val verification: String,
     val verificationLabel: String,
+    val verificationNote: String = "",
     val collectedAt: String,
     val original: Map<String, String>,
     /** Chỉ có khi kiểm duyệt viên xem */

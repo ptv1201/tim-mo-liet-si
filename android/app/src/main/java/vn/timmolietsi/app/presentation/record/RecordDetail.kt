@@ -117,6 +117,7 @@ fun RecordDetailScreen(id: Long, back: () -> Unit) {
 
             SectionTitle("Nguồn của dữ kiện")
             Field("Nguồn", r.source)
+            Field("Lưu ý", r.verificationNote)
             Field("Người cung cấp", "${r.providerName} – ${r.providerRoleLabel}")
             Field("Cấp bậc/đơn vị người cung cấp", r.providerDetail)
             Field("Đơn vị tiếp nhận", r.reportingOrg)

@@ -32,6 +32,7 @@ from matching.normalize import norm, norm_name
 from .import_lietsi_ccb import clean, clean_name, year_of
 
 SOURCE = "Danh sách mộ liệt sĩ ~600.000 (file Excel)"
+UNVERIFIED_NOTE = "Nguồn gốc file chưa được xác minh; cần đối chiếu với nghĩa trang hoặc cơ quan chức năng."
 UNKNOWN = {"", "chưa rõ", "chua ro", "không rõ", "none", "chưa rõ họ tên"}
 NAMELESS = {"vo danh", "chua ro ho ten", "chua ro", "khong ro", "khong ro ho ten", "an danh"}
 
@@ -137,6 +138,7 @@ class Command(BaseCommand):
                 cemetery=val(g(row, "Nghĩa trang"), 500), grave_location=grave_location(g(row, "Vị trí mộ")),
                 source=SOURCE, source_ref=ref, source_kind=source_kind,
                 provider_name="Danh sách mộ liệt sĩ (Excel)", provider_role="",
+                verification_note=UNVERIFIED_NOTE if source_kind == "community" else "",
                 raw={"Mã": ref}, collected_at=collected_at,
             )
             text = " ".join(str(getattr(rec, f) or "") for f in MartyrRecord.SEARCH_FIELDS)

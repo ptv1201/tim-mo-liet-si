@@ -116,7 +116,7 @@ fun JSONObject.toRecord() = MartyrRecord(
     sourceKindLabel = str("source_kind_label"), reportingOrg = str("reporting_org"),
     providerName = str("provider_name"), providerRoleLabel = str("provider_role_label"),
     providerDetail = str("provider_detail"), verification = str("verification"),
-    verificationLabel = str("verification_label"), collectedAt = str("collected_at").take(10),
+    verificationLabel = str("verification_label"), verificationNote = str("verification_note"), collectedAt = str("collected_at").take(10),
     original = optJSONObject("original").toStringMap(),
     providerPhone = str("provider_phone"), providerAddress = str("provider_address"),
 )
