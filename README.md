@@ -4,7 +4,7 @@
 
 - `backend/`: Django + Django REST Framework, PostgreSQL (`pg_trgm`), trang quản trị web dựng trên Django Admin.
 - `android/`: app Android viết bằng Kotlin + Jetpack Compose, theo **Clean Architecture + MVVM/MVI**.
-- `docker-compose.yml`: chạy toàn bộ trên một VPS (web, worker quét, Postgres, Caddy HTTPS).
+- `docker-compose.yml`: chạy toàn bộ trên một VPS (web, Postgres, Caddy HTTPS).
 
 ## Ai làm gì (theo file phân tích nghiệp vụ)
 
@@ -14,7 +14,7 @@
 | **Kiểm duyệt viên** | Nút **🛡 Duyệt** trên màn hình chính; trang web `/admin/` | Duyệt bài **trước khi** vào kho tìm kiếm, hoặc trả về kèm lý do; xem xét cặp hệ thống gợi ý (tìm mộ ↔ thông tin mộ, **nghi trùng bản ghi**); gửi thông báo; xử lý báo cáo; xác minh bản ghi; thấy liên hệ riêng tư để làm trung gian kết nối |
 | **Quản trị viên** | Thêm nút **Người dùng** trong màn hình Kiểm duyệt | Mọi quyền của kiểm duyệt viên, cộng thêm cấp/thu quyền kiểm duyệt, khóa/mở khóa tài khoản đăng thông tin sai hoặc spam (người bị khóa bị đăng xuất ngay) |
 
-Luồng một bài đăng: người dùng gửi bài → **chờ kiểm duyệt** (chỉ tác giả thấy) → kiểm duyệt viên duyệt → bài hiện công khai và vào kho so khớp → worker tìm cặp khớp → kiểm duyệt viên xem so sánh từng trường → **Duyệt & gửi thông báo** → hai bên bấm "Đồng ý kết nối" → kiểm duyệt viên chuyển liên hệ. Khi tác giả sửa một bài đã duyệt, bài phải được duyệt lại.
+Luồng một bài đăng: người dùng gửi bài → **chờ kiểm duyệt** (chỉ tác giả thấy) → kiểm duyệt viên duyệt → bài hiện công khai và vào kho so khớp → quản trị viên bấm **Quét so khớp** để hệ thống tìm cặp khớp → kiểm duyệt viên xem so sánh từng trường → **Duyệt & gửi thông báo** → hai bên bấm "Đồng ý kết nối" → kiểm duyệt viên chuyển liên hệ. Khi tác giả sửa một bài đã duyệt, bài phải được duyệt lại.
 
 Tạo kiểm duyệt viên đầu tiên: dùng tài khoản quản trị (`createsuperuser` hoặc `admin@demo.vn`), vào app → 🛡 Duyệt → **Người dùng** → **Cấp quyền kiểm duyệt**.
 
@@ -111,7 +111,7 @@ python -m venv .venv
 ```
 
 - Trang quản trị web: http://127.0.0.1:8000/admin/. Tài khoản `admin@demo.vn`, mật khẩu do `seed_demo` in ra ở lần đầu; lấy mật khẩu mới bằng `seed_demo --reset-admin-password`, hoặc tạo tài khoản riêng bằng `createsuperuser`.
-- Quét so khớp: `manage.py run_matching` (worker trên VPS tự chạy mỗi 15 phút).
+- Quét so khớp: **quản trị viên bấm nút** trong app (🛡 Duyệt → thẻ *Quét so khớp*) hoặc trên `/admin/` (danh sách Cặp khớp). *Quét nhanh* chỉ xử lý nội dung mới/vừa sửa; *Quét kỹ* quét lại mọi mục còn mở với ngưỡng thấp hơn. Vẫn chạy được bằng lệnh `manage.py run_matching`.
 - Test backend: `manage.py test tests` (39 test).
 
 ### App Android
@@ -135,7 +135,7 @@ docker compose up -d --build
 docker compose exec web python manage.py createsuperuser
 ```
 
-Caddy tự xin chứng chỉ HTTPS. Worker quét mỗi 15 phút và quét lại lúc 2 giờ sáng. Sao lưu bằng `deploy/backup.sh` qua crontab. Dữ liệu thật phải được chép lên VPS bằng tay (không có trong git), sau đó chạy `import_lietsi_ccb`.
+Caddy tự xin chứng chỉ HTTPS. Không còn worker quét định kỳ: quản trị viên bấm nút quét khi cần. Sao lưu bằng `deploy/backup.sh` qua crontab. Dữ liệu thật phải được chép lên VPS bằng tay (không có trong git), sau đó chạy `import_lietsi_ccb`.
 
 ## Chưa làm trong bản này
 

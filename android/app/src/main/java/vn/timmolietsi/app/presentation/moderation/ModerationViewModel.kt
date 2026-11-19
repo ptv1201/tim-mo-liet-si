@@ -1,6 +1,9 @@
 package vn.timmolietsi.app.presentation.moderation
 
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import vn.timmolietsi.app.domain.model.MatchSummary
+import vn.timmolietsi.app.domain.model.MatchingRun
 import vn.timmolietsi.app.domain.model.ModerationSummary
 import vn.timmolietsi.app.domain.model.Post
 import vn.timmolietsi.app.domain.model.ReportItem
@@ -32,6 +35,8 @@ data class ModerationState(
     val reports: List<ReportItem> = emptyList(),
     val loading: Boolean = false,
     val error: String? = null,
+    /** Chỉ quản trị viên: trạng thái lượt quét so khớp (null = không có quyền / chưa tải) */
+    val matching: MatchingRun? = null,
 )
 
 sealed interface ModerationAction {
@@ -41,6 +46,8 @@ sealed interface ModerationAction {
     data class MatchFilterChanged(val v: MatchFilter) : ModerationAction
     data class ReviewPost(val id: Long, val approve: Boolean, val note: String) : ModerationAction
     data class ResolveReport(val id: Long, val hide: Boolean) : ModerationAction
+    /** Quản trị viên bấm nút quét so khớp: "quick" (nội dung mới/sửa) hoặc "deep" (quét kỹ) */
+    data class RunMatching(val mode: String) : ModerationAction
 }
 
 sealed interface ModerationEffect {
@@ -76,13 +83,50 @@ class ModerationViewModel(
                 emit(ModerationEffect.Toast(if (action.hide) "Đã ẩn nội dung vi phạm." else "Đã bỏ qua báo cáo."))
                 loadSummary()
             }
+            is ModerationAction.RunMatching -> launch(onErr) {
+                val st = repo.runMatching(action.mode)
+                setState { copy(matching = st) }
+                emit(ModerationEffect.Toast("Đã bắt đầu quét so khớp."))
+                pollMatching()
+            }
         }
     }
 
     private fun refresh() {
-        launch(onErr) { val role = currentUser().systemRole; setState { copy(role = role) } }
+        launch(onErr) {
+            val role = currentUser().systemRole
+            setState { copy(role = role) }
+            if (role.canAdminister) {
+                val st = repo.matchingStatus()
+                setState { copy(matching = st) }
+                if (st.isRunning) pollMatching()
+            }
+        }
         loadSummary()
         loadTab()
+    }
+
+    private var polling: Job? = null
+
+    /** Hỏi trạng thái mỗi 3 giây cho tới khi quét xong, rồi làm mới số liệu và danh sách. */
+    private fun pollMatching() {
+        if (polling?.isActive == true) return
+        polling = launch(onErr) {
+            while (true) {
+                delay(3_000)
+                val st = repo.matchingStatus()
+                setState { copy(matching = st) }
+                if (!st.isRunning) {
+                    emit(ModerationEffect.Toast(
+                        if (st.state == "failed") "Quét so khớp lỗi: ${st.error}"
+                        else "Quét xong: ${st.newSuggestions} gợi ý chờ duyệt mới/cập nhật."
+                    ))
+                    loadSummary()
+                    loadTab()
+                    break
+                }
+            }
+        }
     }
 
     private fun loadSummary() = launch(onErr) { val s = repo.summary(); setState { copy(summary = s) } }

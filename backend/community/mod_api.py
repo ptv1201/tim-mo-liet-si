@@ -11,6 +11,8 @@ Kiểm duyệt viên:
   POST /api/mod/reports/{id}/resolve/         {"action": "hide"|"dismiss"}
   POST /api/mod/records/{id}/verify/          {"status": "verified"|"disputed"|"unverified", "note": "..."}
 Quản trị viên:
+  GET  /api/mod/matching/                     trạng thái lượt quét so khớp gần nhất, việc chờ quét
+  POST /api/mod/matching/                     {"mode": "quick"|"deep"} bắt đầu quét (chạy nền)
   GET  /api/admin/users/?q=...                tìm người dùng
   POST /api/admin/users/{id}/act/             {"action": "make_moderator"|"remove_moderator"|"lock"|"unlock"}
 Công khai:
@@ -148,6 +150,20 @@ def search(request):
         "count": total, "count_posts": n_posts, "count_records": n_records,
         "next": page + 1 if end < total else None, "results": results,
     })
+
+
+# --- Quét so khớp theo yêu cầu (quản trị viên) -------------------------------
+@api_view(["GET", "POST"])
+@permission_classes([IsAdmin])
+def matching_run(request):
+    """GET: trạng thái lượt quét gần nhất + việc đang chờ. POST {"mode": "quick"|"deep"}: bắt đầu quét."""
+    from matching import runner
+    if request.method == "GET":
+        return Response(runner.status())
+    started, st = runner.start(request.user, request.data.get("mode", "quick"))
+    if not started:
+        return Response({**st, "detail": "Đang có một lượt quét chạy, vui lòng đợi."}, status=status.HTTP_409_CONFLICT)
+    return Response(st, status=status.HTTP_202_ACCEPTED)
 
 
 # --- Kiểm duyệt --------------------------------------------------------------

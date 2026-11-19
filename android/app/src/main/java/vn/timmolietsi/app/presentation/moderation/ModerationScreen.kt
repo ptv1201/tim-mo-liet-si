@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -61,6 +62,7 @@ fun ModerationScreen(back: () -> Unit, openPost: (Long) -> Unit, openMatch: (Lon
     }) { inner ->
         Column(Modifier.fillMaxSize().padding(inner)) {
             SummaryRow(s)
+            s.matching?.let { MatchingRunCard(it) { mode -> vm.onAction(ModerationAction.RunMatching(mode)) } }
             TabRow(selectedTabIndex = s.tab.ordinal) {
                 ModTab.entries.forEach { t ->
                     val count = when (t) {
@@ -180,6 +182,30 @@ private fun PendingPostCard(p: Post, onOpen: () -> Unit, onApprove: () -> Unit, 
                 TextButton(onClick = onOpen) { Text("Chi tiết") }
                 Button(onClick = onApprove) { Text("Duyệt") }
                 OutlinedButton(onClick = onReject) { Text("Trả về") }
+            }
+        }
+    }
+}
+
+/** Chỉ quản trị viên: chạy quét so khớp theo yêu cầu (thay cho quét tự động định kỳ). */
+@Composable
+private fun MatchingRunCard(st: vn.timmolietsi.app.domain.model.MatchingRun, onRun: (String) -> Unit) {
+    Card(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Quét so khớp", style = MaterialTheme.typography.titleSmall)
+            val line = when (st.state) {
+                "running" -> "Đang quét (${st.modeLabel}) từ ${st.startedAt}…"
+                "done" -> "Lần gần nhất: ${st.finishedAt} · ${st.newSuggestions} gợi ý mới/cập nhật"
+                "failed" -> "Lần gần nhất lỗi: ${st.error}"
+                else -> "Chưa quét lần nào"
+            }
+            Text(line, style = MaterialTheme.typography.bodySmall)
+            Text("Việc chờ quét: ${st.pendingTotal} (bài mới duyệt, bình luận, bản ghi vừa nhập…)",
+                style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(enabled = !st.isRunning, onClick = { onRun("quick") }) { Text("Quét nhanh") }
+                OutlinedButton(enabled = !st.isRunning, onClick = { onRun("deep") }) { Text("Quét kỹ") }
+                if (st.isRunning) androidx.compose.material3.CircularProgressIndicator(Modifier.padding(start = 4.dp).size(24.dp))
             }
         }
     }

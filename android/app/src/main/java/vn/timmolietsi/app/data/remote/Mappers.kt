@@ -14,6 +14,7 @@ import vn.timmolietsi.app.domain.model.MatchKind
 import vn.timmolietsi.app.domain.model.MatchReview
 import vn.timmolietsi.app.domain.model.MatchSide
 import vn.timmolietsi.app.domain.model.MatchSummary
+import vn.timmolietsi.app.domain.model.MatchingRun
 import vn.timmolietsi.app.domain.model.ModerationSummary
 import vn.timmolietsi.app.domain.model.MyMatch
 import vn.timmolietsi.app.domain.model.Post
@@ -159,6 +160,17 @@ fun JSONObject.toModerationSummary() = ModerationSummary(
     optInt("pending_posts"), optInt("pending_matches"), optInt("approved_unsent"), optInt("contact_requests"),
     optInt("open_reports"), optInt("flagged_posts"), optInt("unverified_records"),
 )
+
+fun JSONObject.toMatchingRun(): MatchingRun {
+    val stats = optJSONObject("stats")
+    val pending = optJSONObject("pending")
+    return MatchingRun(
+        state = str("state").ifBlank { "idle" }, modeLabel = str("mode_label"), by = str("by"),
+        startedAt = str("started_display"), finishedAt = str("finished_display"),
+        newSuggestions = stats?.optInt("pending") ?: 0, error = str("error"),
+        pendingTotal = pending?.optInt("total") ?: 0,
+    )
+}
 
 fun JSONObject.toMatchSummary() = MatchSummary(
     id = getLong("id"), score = optDouble("score"), status = str("status"), kind = MatchKind.of(str("kind")),

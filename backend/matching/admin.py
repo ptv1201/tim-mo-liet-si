@@ -39,7 +39,26 @@ class MatchPairAdmin(admin.ModelAdmin):
         # Mặc định mở hàng chờ duyệt
         if not request.GET and request.path == reverse("admin:matching_matchpair_changelist"):
             return redirect(request.path + "?status__exact=pending")
+        from community.roles import is_admin
+        from . import runner
+        extra_context = {**(extra_context or {}), "can_run_matching": is_admin(request.user)}
+        if extra_context["can_run_matching"]:
+            extra_context["matching_status"] = runner.status()
         return super().changelist_view(request, extra_context)
+
+    def run_matching_view(self, request):
+        """Nút "Chạy quét so khớp" (chỉ quản trị viên)."""
+        from community.roles import is_admin
+        from . import runner
+        if request.method == "POST" and is_admin(request.user):
+            started, _ = runner.start(request.user, request.POST.get("mode", "quick"))
+            if started:
+                messages.success(request, "Đã bắt đầu quét so khớp. Tải lại trang sau ít phút để xem kết quả.")
+            else:
+                messages.warning(request, "Đang có một lượt quét chạy, vui lòng đợi.")
+        elif not is_admin(request.user):
+            messages.error(request, "Chỉ quản trị viên mới chạy được quét so khớp.")
+        return redirect("admin:matching_matchpair_changelist")
 
     @admin.display(description="Điểm", ordering="score")
     def score_badge(self, obj):
@@ -60,6 +79,7 @@ class MatchPairAdmin(admin.ModelAdmin):
     def get_urls(self):
         return [
             path("<int:pk>/review/", self.admin_site.admin_view(self.review_view), name="matching_matchpair_review"),
+            path("run-matching/", self.admin_site.admin_view(self.run_matching_view), name="matching_matchpair_run"),
         ] + super().get_urls()
 
     def change_view(self, request, object_id, form_url="", extra_context=None):

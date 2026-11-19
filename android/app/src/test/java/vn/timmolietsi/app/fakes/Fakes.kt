@@ -9,6 +9,7 @@ import vn.timmolietsi.app.domain.model.MartyrRecord
 import vn.timmolietsi.app.domain.model.MatchDecision
 import vn.timmolietsi.app.domain.model.MatchReview
 import vn.timmolietsi.app.domain.model.MatchSummary
+import vn.timmolietsi.app.domain.model.MatchingRun
 import vn.timmolietsi.app.domain.model.ModerationSummary
 import vn.timmolietsi.app.domain.model.Page
 import vn.timmolietsi.app.domain.model.Post
@@ -81,6 +82,10 @@ class FakeModerationRepository : ModerationRepository {
     override suspend fun reports() = emptyList<ReportItem>()
     override suspend fun resolveReport(id: Long, hide: Boolean): ReportItem = error("không dùng trong test")
     override suspend fun verifyRecord(id: Long, status: String, note: String): MartyrRecord = error("không dùng trong test")
+    var runs = 0
+    var running = false
+    override suspend fun matchingStatus() = MatchingRun(state = if (running) "running" else "done", pendingTotal = if (running) 3 else 0)
+    override suspend fun runMatching(mode: String): MatchingRun { runs++; running = false; return MatchingRun(state = "running", modeLabel = mode) }
 }
 
 class FakeAdminRepository : AdminRepository {

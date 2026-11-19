@@ -218,6 +218,20 @@ data class ModerationSummary(
     val unverifiedRecords: Int = 0,
 )
 
+/** Trạng thái lượt quét so khớp do quản trị viên bấm. */
+data class MatchingRun(
+    val state: String = "idle",          // idle | running | done | failed
+    val modeLabel: String = "",
+    val by: String = "",
+    val startedAt: String = "",
+    val finishedAt: String = "",
+    val newSuggestions: Int = 0,
+    val error: String = "",
+    val pendingTotal: Int = 0,
+) {
+    val isRunning get() = state == "running"
+}
+
 enum class MatchKind(val code: String, val label: String, val hint: String) {
     SEEKING_FOUND("seeking_found", "Tìm mộ ↔ thông tin mộ",
         "Bài tìm mộ có thể khớp thông tin mộ. Duyệt & gửi để báo cho thân nhân."),

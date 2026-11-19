@@ -7,6 +7,7 @@ import vn.timmolietsi.app.domain.model.MartyrRecord
 import vn.timmolietsi.app.domain.model.MatchDecision
 import vn.timmolietsi.app.domain.model.MatchReview
 import vn.timmolietsi.app.domain.model.MatchSummary
+import vn.timmolietsi.app.domain.model.MatchingRun
 import vn.timmolietsi.app.domain.model.ModerationSummary
 import vn.timmolietsi.app.domain.model.MyMatch
 import vn.timmolietsi.app.domain.model.Page
@@ -76,6 +77,9 @@ interface ModerationRepository {
     suspend fun reports(): List<ReportItem>
     suspend fun resolveReport(id: Long, hide: Boolean): ReportItem
     suspend fun verifyRecord(id: Long, status: String, note: String): MartyrRecord
+    /** Chỉ quản trị viên: xem trạng thái / bắt đầu quét so khớp ("quick" hoặc "deep"). */
+    suspend fun matchingStatus(): MatchingRun
+    suspend fun runMatching(mode: String): MatchingRun
 }
 
 interface AdminRepository {

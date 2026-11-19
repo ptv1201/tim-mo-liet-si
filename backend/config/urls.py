@@ -32,6 +32,7 @@ urlpatterns = [
     path("api/roles/", views.roles),
     path("api/search/", mod_api.search),
     path("api/mod/summary/", mod_api.mod_summary),
+    path("api/mod/matching/", mod_api.matching_run),
     path("api/health/", views.health),
     path("api/", include(router.urls)),
 ]

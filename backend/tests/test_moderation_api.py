@@ -135,3 +135,32 @@ class ModerationApiTests(TestCase):
         self.assertEqual(r.json()["verification"], "verified")
         self.assertEqual(APIClient().post(f"/api/records/{rec['id']}/verify/", {"status": "verified"},
                                           format="json").status_code, 401)
+
+    def test_manual_matching_run_admin_only(self):
+        Post.objects.create(author=self.user, kind="seeking", title="Tìm bác An", martyr_name="Nguyễn Văn An",
+                            birth_year=1950, hometown_province="Nam Định", unit="E24", review_status="approved")
+        Post.objects.create(author=self.other, kind="providing", title="Mộ bác An", martyr_name="Nguyễn Văn An",
+                            birth_year=1950, hometown_province="Nam Định", unit="E24", cemetery="Trường Sơn",
+                            review_status="approved")
+        self.assertEqual(self.client_for(self.mod).post("/api/mod/matching/").status_code, 403)
+        self.assertEqual(self.client_for(self.user).get("/api/mod/matching/").status_code, 403)
+        adm = self.client_for(self.admin)
+        st = adm.get("/api/mod/matching/").json()
+        self.assertEqual(st["state"], "idle")
+        self.assertGreaterEqual(st["pending"]["total"], 2)
+        self.assertFalse(MatchPair.objects.exists())  # không tự quét nữa
+        with self.settings(MATCHING_RUN_SYNC=True):
+            r = adm.post("/api/mod/matching/", {"mode": "quick"}, format="json")
+        self.assertEqual(r.status_code, 202)
+        st = adm.get("/api/mod/matching/").json()
+        self.assertEqual(st["state"], "done")
+        self.assertEqual(st["pending"]["total"], 0)
+        self.assertEqual(MatchPair.objects.filter(status="pending").count(), 1)
+        self.assertTrue(AuditLog.objects.filter(action="matching_run").exists())
+
+    def test_matching_run_rejects_concurrent(self):
+        from matching.models import JobState
+        from django.utils import timezone
+        JobState.objects.create(key="manual_run", value={"state": "running", "started_at": timezone.now().isoformat()})
+        r = self.client_for(self.admin).post("/api/mod/matching/", {"mode": "deep"}, format="json")
+        self.assertEqual(r.status_code, 409)

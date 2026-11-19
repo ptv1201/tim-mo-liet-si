@@ -29,18 +29,8 @@ services:
       db:
         condition: service_healthy
 
-  # Quét so khớp mỗi 15 phút, quét lại ban đêm lúc 2 giờ (giờ VN)
-  worker:
-    build: ./backend
-    restart: unless-stopped
-    env_file: .env
-    environment:
-      DATABASE_URL: postgres://timmo:${POSTGRES_PASSWORD}@db:5432/timmo
-      DJANGO_DEBUG: "false"
-    command: python manage.py run_matching --loop 900 --nightly-hour 2
-    depends_on:
-      web:
-        condition: service_started
+  # Quét so khớp KHÔNG chạy định kỳ nữa: quản trị viên bấm nút trong app (🛡 Duyệt) hoặc trang /admin/.
+  # (Vẫn có thể chạy tay: docker compose exec web python manage.py run_matching)
 
   # HTTPS tự động (Let's Encrypt). Đặt DOMAIN trong .env và trỏ DNS về VPS.
   caddy:

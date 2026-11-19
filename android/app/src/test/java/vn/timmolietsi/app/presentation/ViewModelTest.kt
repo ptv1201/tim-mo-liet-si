@@ -113,6 +113,15 @@ class ViewModelTest {
     }
 
     @Test
+    fun `bam quet so khop goi repository va cap nhat trang thai`() = runTest {
+        val mod = FakeModerationRepository()
+        val vm = ModerationViewModel(mod, ReviewPostUseCase(mod), GetCurrentUserUseCase(FakeAuthRepository()))
+        vm.onAction(ModerationAction.RunMatching("quick"))
+        assertEquals(1, mod.runs)
+        assertEquals("running", vm.state.value.matching?.state)
+    }
+
+    @Test
     fun `duyet bai xoa khoi danh sach cho duyet`() = runTest {
         val mod = FakeModerationRepository()
         val vm = ModerationViewModel(mod, ReviewPostUseCase(mod), GetCurrentUserUseCase(FakeAuthRepository()))

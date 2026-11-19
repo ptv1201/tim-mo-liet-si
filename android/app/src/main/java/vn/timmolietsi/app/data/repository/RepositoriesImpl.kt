@@ -9,6 +9,7 @@ import vn.timmolietsi.app.data.remote.toComment
 import vn.timmolietsi.app.data.remote.toJson
 import vn.timmolietsi.app.data.remote.toMatchReview
 import vn.timmolietsi.app.data.remote.toMatchSummary
+import vn.timmolietsi.app.data.remote.toMatchingRun
 import vn.timmolietsi.app.data.remote.toModerationSummary
 import vn.timmolietsi.app.data.remote.toMyMatch
 import vn.timmolietsi.app.data.remote.toNotification
@@ -141,6 +142,10 @@ class ModerationRepositoryImpl(private val http: HttpClient) : ModerationReposit
     override suspend fun verifyRecord(id: Long, status: String, note: String) = JSONObject(
         http.post("records/$id/verify/", JSONObject().put("status", status).put("note", note)),
     ).toRecord()
+
+    override suspend fun matchingStatus() = http.getJson("mod/matching/").toMatchingRun()
+    override suspend fun runMatching(mode: String) =
+        JSONObject(http.post("mod/matching/", JSONObject().put("mode", mode))).toMatchingRun()
 }
 
 class AdminRepositoryImpl(private val http: HttpClient) : AdminRepository {

@@ -1,0 +1,21 @@
+{% extends "admin/change_list.html" %}
+{% block object-tools %}
+{% if can_run_matching %}
+<div style="margin:8px 0 16px;padding:12px;border:1px solid var(--hairline-color);border-radius:8px">
+  <form method="post" action="{% url 'admin:matching_matchpair_run' %}" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+    {% csrf_token %}
+    <b>Quét so khớp:</b>
+    <button class="button" name="mode" value="quick" {% if matching_status.state == "running" %}disabled{% endif %}>Quét nhanh</button>
+    <button class="button" name="mode" value="deep" {% if matching_status.state == "running" %}disabled{% endif %}>Quét kỹ</button>
+    <span style="color:var(--body-quiet-color)">
+      {% if matching_status.state == "running" %}Đang quét ({{ matching_status.mode_label }}) từ {{ matching_status.started_display }}…
+      {% elif matching_status.state == "done" %}Lần gần nhất: {{ matching_status.finished_display }} – {{ matching_status.stats.pending }} gợi ý chờ duyệt mới/cập nhật.
+      {% elif matching_status.state == "failed" %}Lần gần nhất lỗi: {{ matching_status.error }}
+      {% else %}Chưa quét lần nào.{% endif %}
+      · Việc chờ quét: {{ matching_status.pending.total }}
+    </span>
+  </form>
+</div>
+{% endif %}
+{{ block.super }}
+{% endblock %}
