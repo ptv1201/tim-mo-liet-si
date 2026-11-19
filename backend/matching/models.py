@@ -69,6 +69,7 @@ class MartyrRecord(models.Model):
         verbose_name_plural = "bản ghi liệt sĩ (nguồn)"
         unique_together = ("source", "source_ref")
         ordering = ["full_name"]
+        indexes = [models.Index(fields=["full_name"], name="record_full_name_idx")]  # sắp xếp nhanh trên 600k dòng
 
     def __str__(self):
         return f"{self.full_name} ({self.source})"

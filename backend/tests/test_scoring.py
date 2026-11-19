@@ -41,3 +41,22 @@ class ScoringTests(SimpleTestCase):
                       old_provinces={"ha nam", "nam dinh", "ninh binh"})
         nd = Profile(names=["tran van a"], death_year=1972, provinces={"ninh-binh"}, old_provinces={"nam dinh"})
         self.assertEqual(score(hnn, nd)[1]["fields"]["province"], 1.0)
+
+    def test_vietnamese_name_structure(self):
+        from matching.scoring import _one_name_sim
+        self.assertGreaterEqual(_one_name_sim("bui van neo", "bui van neo"), 0.99)
+        self.assertGreaterEqual(_one_name_sim("nguyen van an", "nguyen an"), 0.85)
+        self.assertLessEqual(_one_name_sim("nguyen dinh ho", "nguyen khac dinh"), 0.5)   # khác tên chính
+        self.assertLessEqual(_one_name_sim("thai dinh phuong", "dinh thi ngoc phuong"), 0.65)  # khác họ
+        self.assertLessEqual(_one_name_sim("trinh van quynh", "trinh van luan"), 0.5)
+
+    def test_cemetery_generic_words_ignored(self):
+        from matching.scoring import _cemetery_sim
+        self.assertLess(_cemetery_sim("nghia trang 211", "nghia trang liet si quoc gia truong son"), 0.5)
+        self.assertGreater(_cemetery_sim("nghia trang truong son", "ntls quoc gia truong son"), 0.9)
+
+    def test_given_name_must_match_exactly(self):
+        from matching.scoring import _one_name_sim
+        self.assertLessEqual(_one_name_sim("nguyen dinh ho", "nguyen van tho"), 0.5)
+        self.assertLessEqual(_one_name_sim("nguyen dinh ho", "nguyen van hao"), 0.5)
+        self.assertGreaterEqual(_one_name_sim("nguyen dinh ho", "nguyen van ho"), 0.85)

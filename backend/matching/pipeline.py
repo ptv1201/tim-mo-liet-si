@@ -208,6 +208,14 @@ def upsert_item_for_post(post: Post) -> MatchItem:
     return _save_item(item, keys)
 
 
+def record_item_keys(rec: MartyrRecord) -> dict:
+    """Khóa so khớp của một bản ghi nguồn (dùng chung cho pipeline và lệnh nhập theo lô)."""
+    commune, district, _ = parse_hometown(rec.hometown)
+    return _keys(rec.full_name, split_aliases(rec.aliases), rec.birth_year, rec.death_year,
+                 province_keys(rec.hometown), district, commune, unit_codes(rec.unit),
+                 [rec.father_name, rec.mother_name], rec.cemetery, old_province_keys(rec.hometown))
+
+
 def upsert_item_for_record(rec: MartyrRecord) -> MatchItem:
     commune, district, _ = parse_hometown(rec.hometown)
     keys = _keys(rec.full_name, split_aliases(rec.aliases), rec.birth_year, rec.death_year,
@@ -239,14 +247,28 @@ def find_candidates(item: MatchItem, profile: Profile):
     if item.case_id:
         qs = qs.exclude(case_id=item.case_id)
 
+    # Tìm ứng viên theo nhiều kênh, mỗi kênh có giới hạn riêng, để kho lớn (hàng trăm nghìn mộ)
+    # không làm "Nguyễn Văn An" chỉ lấy 500 dòng bất kỳ mà bỏ sót người đúng.
     given = {given_name(n) for n in profile.names if n}
-    channel = Q(given_name__in=given) if given else Q(pk__in=[])
+    prov_q = Q()
+    for p in profile.provinces:
+        prov_q |= Q(province_keys__contains=f"|{p}|")
+    channels = []
+    if profile.names:
+        channels.append((Q(norm_name__in=profile.names), 2000))           # trùng nguyên họ tên
+    if given:
+        g = Q(given_name__in=given)
+        if profile.provinces:
+            channels.append((g & prov_q, MAX_SCAN))                       # cùng tên + cùng tỉnh
+        for y, field in ((profile.death_year, "death_year"), (profile.birth_year, "birth_year")):
+            if y:
+                channels.append((g & Q(**{f"{field}__range": (y - 2, y + 2)}), MAX_SCAN))  # cùng tên + năm gần
+        channels.append((g, 200))                                         # dự phòng: chỉ cùng tên
     if profile.provinces and profile.birth_year:
-        prov_q = Q()
-        for p in profile.provinces:
-            prov_q |= Q(province_keys__contains=f"|{p}|")
-        channel |= prov_q & Q(birth_year__range=(profile.birth_year - 2, profile.birth_year + 2))
-    ids = set(qs.filter(channel).values_list("pk", flat=True)[:MAX_SCAN])
+        channels.append((prov_q & Q(birth_year__range=(profile.birth_year - 2, profile.birth_year + 2)), MAX_SCAN))
+    ids = set()
+    for q, cap in channels:
+        ids |= set(qs.filter(q).values_list("pk", flat=True)[:cap])
     if record_qs is not None:
         ids |= set(record_qs.values_list("pk", flat=True)[:MAX_SCAN])
 

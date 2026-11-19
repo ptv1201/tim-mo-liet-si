@@ -14,7 +14,7 @@ from .normalize import norm, norm_name, province_keys, redact_pii, split_aliases
 
 log = logging.getLogger(__name__)
 
-RULE_VERSION = "rules-v2"
+RULE_VERSION = "rules-v4"
 LLM_VERSION = "llm-v1"
 
 # Từ khóa cho thấy văn bản có thông tin hữu ích cho việc tìm mộ
@@ -30,12 +30,14 @@ _SMALL_TALK = re.compile(
 
 _NAME_AFTER = re.compile(
     r"(?:liet si|ls|ten la|ho ten|bac|chu|ong)\s*[:\-]?\s*"
-    r"([A-ZĐÀ-Ỹ][a-zà-ỹđ]+(?:\s+[A-ZĐÀ-Ỹ][a-zà-ỹđ]+){1,4})"
+    r"([A-ZĐÀ-Ỹ][a-zà-ỹđ]+(?:[ \t]+[A-ZĐÀ-Ỹ][a-zà-ỹđ]+){1,4})"  # không vượt qua dòng mới
 )
 _CEMETERY = re.compile(r"(?i)(nghĩa trang[^\n,.;]{2,80})")
-_BIRTH = re.compile(r"(?:sinh|sn|năm sinh)\s*(?:năm)?\s*[:\-]?\s*(\d{4})", re.I)
-_DEATH = re.compile(r"(?:hy sinh|hi sinh|mất|tử trận)[^\d\n]{0,25}(\d{4})", re.I)
-_HOMETOWN = re.compile(r"(?i)\bquê(?:\s*quán)?\s*[:\-]?\s*([^\n.;]{3,120})")
+_YEAR4 = r"((?:18[89]|19\d|20[0-2])\d)\b"  # chỉ năm hợp lý 1880-2029
+_BIRTH = re.compile(r"(?:sinh|sn|năm sinh)\s*(?:năm)?\s*[:\-]?\s*(?:\d{1,2}[/\-.]){0,2}" + _YEAR4, re.I)
+_DEATH = re.compile(r"(?:hy sinh|hi sinh|mất|tử trận)[^\d\n]{0,25}(?:\d{1,2}[/\-.]){0,2}" + _YEAR4, re.I)
+# Quê quán: dừng ở cụm "hy sinh/nhập ngũ/sinh năm…" để không ôm cả câu sau
+_HOMETOWN = re.compile(r"(?i)\bquê(?:\s*quán)?\s*[:\-]?\s*([^\n.;]{3,120}?)(?=\s*,?\s*(?:hy sinh|hi sinh|nhập ngũ|sinh năm|đơn vị)|[\n.;]|$)")
 
 
 def content_hash(text: str) -> str:

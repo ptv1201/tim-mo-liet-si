@@ -107,3 +107,38 @@ class FacebookImportTests(TestCase):
         self.assertFalse(p.author.is_active)
         # Chưa duyệt thì không hiện công khai
         self.assertEqual(APIClient().get("/api/posts/").json()["count"], 0)
+
+
+class MoLietSiImportTests(TestCase):
+    def test_import_xlsx_builds_match_items_and_post_finds_grave(self):
+        import openpyxl
+        from community.models import Post
+        from django.contrib.auth import get_user_model
+        from matching.models import MatchPair
+        hdr = ["Gốc", "Mã", "Họ Tên", "Họ", "Tên Đệm", "Tên", "Năm sinh", "Ngày hi sinh", "Quê quán", "Xã", "Huyện",
+               "Tỉnh", "Đơn vị", "Cấp bậc", "Nghĩa trang", "Vị trí mộ"]
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append([None, None, None, 3])
+        ws.append(hdr)
+        ws.append(["", "1", "Nguyễn Văn Khuôn", "", "", "", "1949", "19/2/1971", "Mỹ Hương - Lương Tài - Hà Bắc",
+                   "", "", "", "Chưa rõ", "Chưa rõ", "NTLS Mỹ Hương - Huyện Lương Tài - Bắc Ninh",
+                   "Số mộ: 59 - Hàng: 8 - Lô: - Khu mộ:"])
+        ws.append(["", "2", "( Vô danh )", "", "", "", "Chưa rõ", "1952", "Chưa rõ", "", "", "", "", "", "NTLS X", ""])
+        ws.append(["", "3", "Nguyễn Văn Khuôn", "", "", "", "Chưa rõ", "1971", "Chưa rõ", "", "", "", "", "", "NTLS Y", ""])
+        p = Path(tempfile.mkdtemp()) / "mo.xlsx"
+        wb.save(p)
+        call_command("import_mo_liet_si", str(p))
+        call_command("import_mo_liet_si", str(p))  # chạy lại không nhân đôi
+        recs = MartyrRecord.objects.filter(source__startswith="Danh sách mộ")
+        self.assertEqual(recs.count(), 2)
+        r = recs.get(source_ref="1")
+        self.assertEqual((r.birth_year, r.death_year, r.grave_location), (1949, 1971, "Số mộ: 59 - Hàng: 8"))
+        self.assertTrue(MatchItem.objects.filter(record=r, dirty=False).exists())
+        # Bài tìm mộ có tên + năm sinh + quê -> khớp mộ số 1; mộ số 3 chỉ trùng tên + năm nên không vào hàng chờ
+        u = get_user_model().objects.create_user("x@x.vn", "x@x.vn", "matkhau-dai-123")
+        Post.objects.create(author=u, kind="seeking", title="Tìm bác Khuôn", martyr_name="Nguyễn Văn Khuôn",
+                            birth_year=1949, death_year=1971, hometown_province="Hà Bắc", review_status="approved")
+        pipeline.run()
+        pending = MatchPair.objects.filter(status="pending")
+        self.assertEqual({(pr.item_a.record or pr.item_b.record).source_ref for pr in pending}, {"1"})

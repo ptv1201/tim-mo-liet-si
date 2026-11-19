@@ -68,7 +68,8 @@ _OLD = {
     "lam dong": "lam-dong", "dak nong": "lam-dong", "dac nong": "lam-dong", "binh thuan": "lam-dong",
     "dak lak": "dak-lak", "dac lac": "dak-lak", "daklak": "dak-lak", "phu yen": "dak-lak",
     "ho chi minh": "ho-chi-minh", "hcm": "ho-chi-minh", "sai gon": "ho-chi-minh",
-    "gia dinh": "ho-chi-minh", "binh duong": "ho-chi-minh",
+    # KHÔNG dùng "gia định": trùng với "gia đình" (người thân) có trong gần như mọi bài
+    "binh duong": "ho-chi-minh",
     "ba ria vung tau": "ho-chi-minh", "ba ria": "ho-chi-minh", "vung tau": "ho-chi-minh",
     "dong nai": "dong-nai", "binh phuoc": "dong-nai",
     "tay ninh": "tay-ninh", "long an": "tay-ninh",
@@ -113,7 +114,7 @@ PROVINCE_ALIASES.update(_HISTORIC)
 _SYNONYM = {
     "thua thien hue": "hue", "bac can": "bac kan", "kontum": "kon tum", "dac nong": "dak nong",
     "dac lac": "dak lak", "daklak": "dak lak", "hcm": "ho chi minh", "sai gon": "ho chi minh",
-    "gia dinh": "ho chi minh", "ba ria": "ba ria vung tau", "vung tau": "ba ria vung tau",
+    "ba ria": "ba ria vung tau", "vung tau": "ba ria vung tau",
 }
 _HISTORIC_MEMBERS = {
     "ha nam ninh": {"ha nam", "nam dinh", "ninh binh"},

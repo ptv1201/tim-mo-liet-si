@@ -118,7 +118,7 @@ MATCHING = {
     # Vùng "sát ngưỡng" mới gọi LLM xếp hạng lại
     "LLM_RERANK_BAND": (50.0, 80.0),
     "MAX_CANDIDATES": 50,
-    "SCORER_VERSION": "score-v4",
+    "SCORER_VERSION": "score-v6",
 }
 
 # --- DeepSeek (tùy chọn). Không có API key thì chỉ dùng tầng luật -------------

@@ -46,6 +46,17 @@ cd ../backend
 
 Trang là ứng dụng AngularJS nên crawler dùng Selenium. Bảng chỉ hiện 4 cột, nên crawler đọc dữ liệu đầy đủ của từng dòng từ scope AngularJS, không phải mở từng trang chi tiết. Chạy lại thì crawler tiếp tục từ trang đang dở. Nguồn này có **đơn vị chiến đấu thật** (VD `C244 F312`, `c2, d1, e141`) và tên cha/mẹ, giúp so khớp tốt hơn. Một số ngày là số ngày kiểu Excel (`26396` = 07/04/1972) và được tự chuyển đổi. Vì là website tình nguyện tổng hợp, bản ghi được gắn nhãn **nguồn cộng đồng**, không phải chính thống.
 
+### Nguồn lớn: danh sách mộ liệt sĩ ~600.000 dòng (Excel)
+
+```bash
+.venv/Scripts/python manage.py import_mo_liet_si "../crawl_data/Danh_sach_liet_si 600.000_ok.xlsx"   # ~6 phút
+```
+
+- 583.582 ngôi mộ có tên (bỏ khoảng 2.000 dòng vô danh/không rõ tên và 19 mã trùng): nghĩa trang (100%), vị trí mộ (82%), ngày hy sinh (78%); chỉ 16% có quê quán.
+- Nhập theo lô và dựng sẵn khóa so khớp cho từng mộ. Lượt quét sau không phải xử lý lại 600.000 dòng; **bài tìm mộ tự tìm tới các mộ** khi được quét.
+- Mặc định gắn nhãn *nguồn cộng đồng*; khi đã xác nhận đây là dữ liệu của cơ quan nhà nước thì chạy lại với `--source-kind official`.
+- Vì phần lớn chỉ có tên và năm, luật so khớp đòi hỏi chặt hơn: **tên chính phải trùng hẳn**, họ khác bị trừ điểm, và chỉ trùng "tên + một mốc năm" thì chưa thành gợi ý.
+
 ### Nguồn thứ ba: nhóm Facebook (thử nghiệm, 500 bài)
 
 ```bash

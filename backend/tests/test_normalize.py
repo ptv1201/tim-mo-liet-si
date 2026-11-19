@@ -41,3 +41,6 @@ class NormalizeTests(SimpleTestCase):
         self.assertEqual(old_province_keys("Kiến Xương, Thái Bình"), {"thai binh"})
         self.assertEqual(old_province_keys("Hà Nam Ninh"), {"ha nam", "nam dinh", "ninh binh"})
         self.assertEqual(old_province_keys("Thừa Thiên Huế"), {"hue"})
+
+    def test_family_word_is_not_a_province(self):
+        self.assertEqual(province_keys("gia đình cháu ở Lạc Sơn, Hòa Bình"), {"phu-tho"})
