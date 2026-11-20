@@ -101,7 +101,7 @@ def sync_extractions(full: bool = False) -> set[int]:
     return touched_posts
 
 
-def sync_records(full: bool = False) -> int:
+def sync_records(full: bool = False, progress=None) -> int:
     since = EPOCH if full else _watermark("records")
     started = timezone.now()
     n = 0
@@ -109,6 +109,8 @@ def sync_records(full: bool = False) -> int:
     for rec in qs.iterator():
         upsert_item_for_record(rec)
         n += 1
+        if progress and n % 500 == 0:
+            progress(n)
     _set_watermark("records", started)
     return n
 
@@ -346,15 +348,21 @@ def upsert_pair(a: MatchItem, b: MatchItem, s: float, breakdown: dict, threshold
     return pair
 
 
-def process_dirty(threshold: float | None = None, only_dirty: bool = True) -> dict:
+def process_dirty(threshold: float | None = None, only_dirty: bool = True, progress=None) -> dict:
+    """only_dirty=False (quét kỹ): quét lại mọi BÀI ĐĂNG/BÌNH LUẬN còn mở; bản ghi nguồn (~600.000 mộ) chỉ quét
+    khi vừa thêm/đổi, vì bài đăng đã tự tìm tới chúng. progress(n) được gọi định kỳ (báo tiến độ, kiểm tra lệnh dừng)."""
     threshold = threshold if threshold is not None else settings.MATCHING["PENDING_THRESHOLD"]
     stats = {"items": 0, "pairs": 0, "pending": 0}
     qs = MatchItem.objects.filter(active=True)
     if only_dirty:
         qs = qs.filter(dirty=True)
+    else:
+        qs = qs.filter(Q(dirty=True) | ~Q(kind=MatchItem.Kind.RECORD))
     case_cache: dict = {}
     for item in qs.select_related("case", "record").iterator():
         stats["items"] += 1
+        if progress and stats["items"] % 50 == 0:
+            progress(stats["items"])
         prof = profile_for(item, case_cache)
         if prof.names:
             for cand in find_candidates(item, prof):
@@ -437,17 +445,21 @@ def rerank_pending(limit: int = 50) -> int:
 
 
 # ---------------------------------------------------------------------------
-def run(nightly: bool = False, full: bool = False) -> dict:
-    """full=True: dựng lại hồ sơ của mọi bài/bản ghi (sau khi đổi cách chuẩn hóa). Cặp không đổi vẫn được dùng lại."""
+def run(nightly: bool = False, full: bool = False, progress=None) -> dict:
+    """full=True: dựng lại hồ sơ của mọi bài/bản ghi (sau khi đổi cách chuẩn hóa). Cặp không đổi vẫn được dùng lại.
+    progress(stage, n): gọi định kỳ để báo tiến độ; có thể ném ngoại lệ để dừng giữa chừng."""
+    def step(stage):
+        return (lambda n: progress(stage, n)) if progress else None
     touched = sync_extractions(full=full)
     for post in Post.objects.filter(pk__in=touched).select_related("match_item"):
         upsert_item_for_post(post)
-    n_rec = sync_records(full=full)
+    n_rec = sync_records(full=full, progress=step("records"))
     if nightly:
         # Quét lại các bài còn mở, chưa thuộc case, với ngưỡng thấp hơn (cặp đã tính được dùng lại)
-        stats = process_dirty(threshold=settings.MATCHING["NIGHTLY_THRESHOLD"], only_dirty=False)
+        stats = process_dirty(threshold=settings.MATCHING["NIGHTLY_THRESHOLD"], only_dirty=False,
+                              progress=step("match"))
     else:
-        stats = process_dirty(only_dirty=not full)
+        stats = process_dirty(only_dirty=not full, progress=step("match"))
     stats.update({"posts_rebuilt": len(touched), "records_synced": n_rec, "llm_reranked": rerank_pending()})
     log.info("matching run: %s", stats)
     return stats

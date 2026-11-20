@@ -230,7 +230,7 @@ data class AppConfig(
 
 /** Trạng thái lượt quét so khớp do quản trị viên bấm. */
 data class MatchingRun(
-    val state: String = "idle",          // idle | running | done | failed
+    val state: String = "idle",          // idle | running | done | failed | cancelled
     val modeLabel: String = "",
     val by: String = "",
     val startedAt: String = "",
@@ -238,6 +238,8 @@ data class MatchingRun(
     val newSuggestions: Int = 0,
     val error: String = "",
     val pendingTotal: Int = 0,
+    val progress: String = "",
+    val cancelRequested: Boolean = false,
 ) {
     val isRunning get() = state == "running"
 }

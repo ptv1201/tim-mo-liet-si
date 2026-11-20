@@ -12,7 +12,7 @@ Kiểm duyệt viên:
   POST /api/mod/records/{id}/verify/          {"status": "verified"|"disputed"|"unverified", "note": "..."}
 Quản trị viên:
   GET  /api/mod/matching/                     trạng thái lượt quét so khớp gần nhất, việc chờ quét
-  POST /api/mod/matching/                     {"mode": "quick"|"deep"} bắt đầu quét (chạy nền)
+  POST /api/mod/matching/                     {"mode": "quick"|"deep"} bắt đầu quét (chạy nền); {"action": "cancel"} dừng
   GET  /api/admin/users/?q=...                tìm người dùng
   POST /api/admin/users/{id}/act/             {"action": "make_moderator"|"remove_moderator"|"lock"|"unlock"}
 Công khai:
@@ -160,6 +160,8 @@ def matching_run(request):
     from matching import runner
     if request.method == "GET":
         return Response(runner.status())
+    if request.data.get("action") == "cancel":
+        return Response(runner.cancel(request.user))
     started, st = runner.start(request.user, request.data.get("mode", "quick"))
     if not started:
         return Response({**st, "detail": "Đang có một lượt quét chạy, vui lòng đợi."}, status=status.HTTP_409_CONFLICT)

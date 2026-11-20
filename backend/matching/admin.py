@@ -50,7 +50,10 @@ class MatchPairAdmin(admin.ModelAdmin):
         """Nút "Chạy quét so khớp" (chỉ quản trị viên)."""
         from community.roles import is_admin
         from . import runner
-        if request.method == "POST" and is_admin(request.user):
+        if request.method == "POST" and is_admin(request.user) and request.POST.get("mode") == "cancel":
+            runner.cancel(request.user)
+            messages.info(request, "Đã gửi lệnh dừng. Lượt quét sẽ dừng sau vài giây; phần đã quét được giữ.")
+        elif request.method == "POST" and is_admin(request.user):
             started, _ = runner.start(request.user, request.POST.get("mode", "quick"))
             if started:
                 messages.success(request, "Đã bắt đầu quét so khớp. Tải lại trang sau ít phút để xem kết quả.")

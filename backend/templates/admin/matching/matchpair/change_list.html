@@ -7,9 +7,11 @@
     <b>Quét so khớp:</b>
     <button class="button" name="mode" value="quick" {% if matching_status.state == "running" %}disabled{% endif %}>Quét nhanh</button>
     <button class="button" name="mode" value="deep" {% if matching_status.state == "running" %}disabled{% endif %}>Quét kỹ</button>
+    {% if matching_status.state == "running" %}<button class="button" name="mode" value="cancel" {% if matching_status.cancel_requested %}disabled{% endif %}>Dừng</button>{% endif %}
     <span style="color:var(--body-quiet-color)">
-      {% if matching_status.state == "running" %}Đang quét ({{ matching_status.mode_label }}) từ {{ matching_status.started_display }}…
+      {% if matching_status.state == "running" %}Đang quét ({{ matching_status.mode_label }}) từ {{ matching_status.started_display }}… {{ matching_status.progress }}{% if matching_status.cancel_requested %} (đang dừng…){% endif %}
       {% elif matching_status.state == "done" %}Lần gần nhất: {{ matching_status.finished_display }} – {{ matching_status.stats.pending }} gợi ý chờ duyệt mới/cập nhật.
+      {% elif matching_status.state == "cancelled" %}{{ matching_status.error }}
       {% elif matching_status.state == "failed" %}Lần gần nhất lỗi: {{ matching_status.error }}
       {% else %}Chưa quét lần nào.{% endif %}
       · Việc chờ quét: {{ matching_status.pending.total }}

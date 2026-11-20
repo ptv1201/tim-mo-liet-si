@@ -179,6 +179,7 @@ fun JSONObject.toMatchingRun(): MatchingRun {
         startedAt = str("started_display"), finishedAt = str("finished_display"),
         newSuggestions = stats?.optInt("pending") ?: 0, error = str("error"),
         pendingTotal = pending?.optInt("total") ?: 0,
+        progress = str("progress"), cancelRequested = optBoolean("cancel_requested"),
     )
 }
 

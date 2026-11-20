@@ -86,6 +86,8 @@ class FakeModerationRepository : ModerationRepository {
     var running = false
     override suspend fun matchingStatus() = MatchingRun(state = if (running) "running" else "done", pendingTotal = if (running) 3 else 0)
     override suspend fun runMatching(mode: String): MatchingRun { runs++; running = false; return MatchingRun(state = "running", modeLabel = mode) }
+    var cancels = 0
+    override suspend fun cancelMatching(): MatchingRun { cancels++; return MatchingRun(state = "running", cancelRequested = true) }
 }
 
 class FakeAdminRepository : AdminRepository {

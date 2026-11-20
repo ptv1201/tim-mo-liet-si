@@ -62,7 +62,9 @@ fun ModerationScreen(back: () -> Unit, openPost: (Long) -> Unit, openMatch: (Lon
     }) { inner ->
         Column(Modifier.fillMaxSize().padding(inner)) {
             SummaryRow(s)
-            s.matching?.let { MatchingRunCard(it) { mode -> vm.onAction(ModerationAction.RunMatching(mode)) } }
+            s.matching?.let { MatchingRunCard(it, onCancel = { vm.onAction(ModerationAction.CancelMatching) }) { mode ->
+                vm.onAction(ModerationAction.RunMatching(mode))
+            } }
             TabRow(selectedTabIndex = s.tab.ordinal) {
                 ModTab.entries.forEach { t ->
                     val count = when (t) {
@@ -189,12 +191,14 @@ private fun PendingPostCard(p: Post, onOpen: () -> Unit, onApprove: () -> Unit, 
 
 /** Chỉ quản trị viên: chạy quét so khớp theo yêu cầu (thay cho quét tự động định kỳ). */
 @Composable
-private fun MatchingRunCard(st: vn.timmolietsi.app.domain.model.MatchingRun, onRun: (String) -> Unit) {
+private fun MatchingRunCard(st: vn.timmolietsi.app.domain.model.MatchingRun, onCancel: () -> Unit, onRun: (String) -> Unit) {
     Card(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Quét so khớp", style = MaterialTheme.typography.titleSmall)
             val line = when (st.state) {
-                "running" -> "Đang quét (${st.modeLabel}) từ ${st.startedAt}…"
+                "running" -> "Đang quét (${st.modeLabel}) từ ${st.startedAt}… ${st.progress}" +
+                    if (st.cancelRequested) " (đang dừng…)" else ""
+                "cancelled" -> st.error
                 "done" -> "Lần gần nhất: ${st.finishedAt} · ${st.newSuggestions} gợi ý mới/cập nhật"
                 "failed" -> "Lần gần nhất lỗi: ${st.error}"
                 else -> "Chưa quét lần nào"
@@ -205,6 +209,7 @@ private fun MatchingRunCard(st: vn.timmolietsi.app.domain.model.MatchingRun, onR
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(enabled = !st.isRunning, onClick = { onRun("quick") }) { Text("Quét nhanh") }
                 OutlinedButton(enabled = !st.isRunning, onClick = { onRun("deep") }) { Text("Quét kỹ") }
+                if (st.isRunning) androidx.compose.material3.TextButton(enabled = !st.cancelRequested, onClick = onCancel) { Text("Dừng") }
                 if (st.isRunning) androidx.compose.material3.CircularProgressIndicator(Modifier.padding(start = 4.dp).size(24.dp))
             }
         }

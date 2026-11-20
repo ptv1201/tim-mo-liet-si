@@ -164,3 +164,67 @@ class ModerationApiTests(TestCase):
         JobState.objects.create(key="manual_run", value={"state": "running", "started_at": timezone.now().isoformat()})
         r = self.client_for(self.admin).post("/api/mod/matching/", {"mode": "deep"}, format="json")
         self.assertEqual(r.status_code, 409)
+
+    def test_run_killed_by_restart_is_released_quickly(self):
+        """Máy chủ tắt giữa lượt quét: không còn nhịp tim -> sau ~90 giây nút quét mở lại (trước đây phải đợi 2 giờ)."""
+        from datetime import timedelta
+        from django.utils import timezone
+        from matching.models import JobState
+        started = (timezone.now() - timedelta(minutes=3)).isoformat()
+        JobState.objects.create(key="manual_run", value={"state": "running", "mode": "deep", "started_at": started})
+        adm = self.client_for(self.admin)
+        st = adm.get("/api/mod/matching/").json()
+        self.assertEqual(st["state"], "failed")
+        self.assertIn("gián đoạn", st["error"])
+        with self.settings(MATCHING_RUN_SYNC=True):
+            self.assertEqual(adm.post("/api/mod/matching/", {"mode": "quick"}, format="json").status_code, 202)
+
+    def test_run_with_fresh_heartbeat_stays_running_and_can_be_cancelled(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from matching import runner
+        from matching.models import JobState
+        started = (timezone.now() - timedelta(minutes=10)).isoformat()
+        JobState.objects.create(key="manual_run", value={"state": "running", "started_at": started})
+        JobState.objects.create(key="manual_run_beat", value={"run": started, "ts": timezone.now().isoformat(),
+                                                              "progress": "So khớp: 50 mục"})
+        adm = self.client_for(self.admin)
+        st = adm.get("/api/mod/matching/").json()
+        self.assertEqual((st["state"], st["progress"], st["cancel_requested"]), ("running", "So khớp: 50 mục", False))
+        st = adm.post("/api/mod/matching/", {"action": "cancel"}, format="json").json()
+        self.assertTrue(st["cancel_requested"])
+        self.assertTrue(JobState.objects.filter(key=runner.CANCEL_KEY, value__run=started).exists())
+
+    def test_cancel_stops_pipeline_and_keeps_state(self):
+        from matching import runner
+        Post.objects.create(author=self.user, kind="seeking", title="Tìm bác An", martyr_name="Nguyễn Văn An",
+                            birth_year=1950, hometown_province="Nam Định", review_status="approved")
+
+        def boom(*a, **kw):
+            kw["progress"]("match", 50)  # mô phỏng vòng quét báo tiến độ sau khi admin bấm Dừng
+        orig = runner.pipeline.run
+        runner.pipeline.run = lambda **kw: (runner.JobState.objects.update_or_create(
+            key=runner.CANCEL_KEY, defaults={"value": {"run": runner._state()["started_at"]}}), boom(**kw))
+        try:
+            with self.settings(MATCHING_RUN_SYNC=True):
+                self.client_for(self.admin).post("/api/mod/matching/", {"mode": "deep"}, format="json")
+        finally:
+            runner.pipeline.run = orig
+        st = self.client_for(self.admin).get("/api/mod/matching/").json()
+        self.assertEqual(st["state"], "cancelled")
+        self.assertFalse(runner.JobState.objects.filter(key=runner.CANCEL_KEY).exists())
+
+
+class DeepScanScopeTests(TestCase):
+    def test_deep_scan_skips_unchanged_records(self):
+        """Quét kỹ chỉ quét lại bài đăng; 600.000 mộ không đổi không bị quét lại (nguyên nhân treo)."""
+        from matching.models import MatchItem
+        u = mk("deep")
+        for i in range(3):
+            MartyrRecord.objects.create(full_name=f"Trần Văn Bình {i}", source="x", source_ref=str(i))
+        Post.objects.create(author=u, kind="seeking", title="Tìm bác An", martyr_name="Nguyễn Văn An",
+                            birth_year=1950, review_status="approved")
+        pipeline.run()
+        self.assertFalse(MatchItem.objects.filter(dirty=True).exists())
+        stats = pipeline.run(nightly=True)
+        self.assertEqual(stats["items"], 1)  # chỉ bài đăng, không phải 3 bản ghi

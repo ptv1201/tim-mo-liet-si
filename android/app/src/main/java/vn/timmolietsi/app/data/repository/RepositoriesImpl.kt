@@ -148,6 +148,8 @@ class ModerationRepositoryImpl(private val http: HttpClient) : ModerationReposit
     override suspend fun matchingStatus() = http.getJson("mod/matching/").toMatchingRun()
     override suspend fun runMatching(mode: String) =
         JSONObject(http.post("mod/matching/", JSONObject().put("mode", mode))).toMatchingRun()
+    override suspend fun cancelMatching() =
+        JSONObject(http.post("mod/matching/", JSONObject().put("action", "cancel"))).toMatchingRun()
 }
 
 class ConfigRepositoryImpl(private val http: HttpClient) : ConfigRepository {

@@ -48,6 +48,7 @@ sealed interface ModerationAction {
     data class ResolveReport(val id: Long, val hide: Boolean) : ModerationAction
     /** Quản trị viên bấm nút quét so khớp: "quick" (nội dung mới/sửa) hoặc "deep" (quét kỹ) */
     data class RunMatching(val mode: String) : ModerationAction
+    data object CancelMatching : ModerationAction
 }
 
 sealed interface ModerationEffect {
@@ -88,6 +89,11 @@ class ModerationViewModel(
                 setState { copy(matching = st) }
                 emit(ModerationEffect.Toast("Đã bắt đầu quét so khớp."))
                 pollMatching()
+            }
+            ModerationAction.CancelMatching -> launch(onErr) {
+                val st = repo.cancelMatching()
+                setState { copy(matching = st) }
+                emit(ModerationEffect.Toast("Đã gửi lệnh dừng. Phần đã quét được giữ lại."))
             }
         }
     }
