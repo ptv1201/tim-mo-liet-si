@@ -108,7 +108,7 @@ app/src/main/java/vn/timmolietsi/app/
     └── navigation/
 ```
 
-Phụ thuộc chỉ đi một chiều: `presentation → domain ← data`. Mỗi màn hình có một ViewModel kế thừa `MviViewModel<State, Action, Effect>`. Màn hình chỉ vẽ theo `state` và gửi `onAction(...)`; điều hướng hay thông báo ngắn đi qua `effects`. Test (`app/src/test`) chạy bằng JUnit thuần với repository giả, không cần máy ảo: 8 test use case và 6 test ViewModel.
+Phụ thuộc chỉ đi một chiều: `presentation → domain ← data`. Mỗi màn hình có một ViewModel kế thừa `MviViewModel<State, Action, Effect>`. Màn hình chỉ vẽ theo `state` và gửi `onAction(...)`; điều hướng hay thông báo ngắn đi qua `effects`. Test (`app/src/test`) chạy bằng JUnit thuần với repository giả, không cần máy ảo: 13 test use case và 7 test ViewModel.
 
 ## Chạy thử trên máy (Windows)
 
@@ -123,7 +123,7 @@ python -m venv .venv
 
 - Trang quản trị web: http://127.0.0.1:8000/admin/. Tài khoản `admin@demo.vn`, mật khẩu do `seed_demo` in ra ở lần đầu; lấy mật khẩu mới bằng `seed_demo --reset-admin-password`, hoặc tạo tài khoản riêng bằng `createsuperuser`.
 - Quét so khớp: **quản trị viên bấm nút** trong app (🛡 Duyệt → thẻ *Quét so khớp*) hoặc trên `/admin/` (danh sách Cặp khớp). *Quét nhanh* chỉ xử lý nội dung mới/vừa sửa; *Quét kỹ* quét lại mọi mục còn mở với ngưỡng thấp hơn. Vẫn chạy được bằng lệnh `manage.py run_matching`.
-- Test backend: `manage.py test tests` (39 test).
+- Test backend: `manage.py test tests` (62 test).
 
 ### App Android
 

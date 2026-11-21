@@ -117,13 +117,13 @@ File `matching/pipeline.py` và `matching/scoring.py`. Admin bấm nút **"Quét
 | Huyện / Xã / Cha mẹ / Nghĩa trang | 5 mỗi loại |
 
 Các luật chặn khớp nhầm:
-- Tên gọi phải trùng hẳn ("An" ≠ "Ân").
+- Tên gọi (chữ cuối, đã bỏ dấu) phải trùng hẳn: "An" ≠ "Anh", "Hồ" ≠ "Thơ". Vì so sau khi bỏ dấu nên "An" và "Ân" được coi là trùng; cách này chịu được lỗi gõ dấu, còn năm, quê, đơn vị và người duyệt sẽ phân biệt tiếp.
 - Khác họ thì điểm tên bị giới hạn ở 0,65.
-- **Chỉ trùng tên**, không có bằng chứng nào khác, thì tối đa 45 điểm, không vào hàng chờ.
-- Bằng chứng yếu (VD chỉ thêm một năm) thì tối đa 55 điểm.
+- **Chỉ có trường tên** (hai bên không cùng có trường nào khác để so) thì tối đa 45 điểm, không vào hàng chờ.
+- Bằng chứng yếu thì tối đa 55 điểm, cũng chưa vào hàng chờ. Bằng chứng yếu nghĩa là: không có bằng chứng mạnh nào (quê, huyện, xã, đơn vị, cha mẹ, nghĩa trang giống ≥ 0,85) và có ít hơn 2 trường ngoài tên khớp. VD "Nguyễn Văn An, hy sinh 1972" ở cả hai bên: điểm thô 90, nhưng bị chặn còn 55.
 
 **6.4. Kết quả**
-- Điểm ≥ **60**: cặp vào **hàng chờ duyệt**. Lượt quét đêm dùng ngưỡng 50.
+- Điểm ≥ **60**: cặp vào **hàng chờ duyệt**. Chế độ **Quét kỹ** (admin bấm tay) dùng ngưỡng thấp hơn là 50.
 - Hai bản ghi nguồn giống nhau ≥ **85**: nghi **trùng lặp**, cần người duyệt xác nhận trước khi gộp.
 - Mọi cặp được lưu trong `MatchPair` cùng phiên bản bộ chấm điểm (`score-v6`). Cặp đã chấm mà hai bên không đổi thì không chấm lại. Cặp người duyệt đã từ chối thì không hiện lại.
 
