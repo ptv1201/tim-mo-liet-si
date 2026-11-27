@@ -8,6 +8,8 @@ Kiểm duyệt viên:
   GET  /api/mod/matches/{id}/                 so sánh hai bên từng trường
   POST /api/mod/matches/{id}/act/             {"action": "approve"|"approve_notify"|"notify"|"reject"|"contact_shared"}
   GET  /api/mod/reports/?status=open          báo cáo vi phạm
+  GET  /api/mod/contact-requests/             yêu cầu liên hệ chờ chuyển (thấy liên hệ riêng tư hai bên)
+  POST /api/mod/contact-requests/{id}/act/    {"action": "forwarded"|"closed", "note": "..."}
   POST /api/mod/reports/{id}/resolve/         {"action": "hide"|"dismiss"}
   POST /api/mod/records/{id}/verify/          {"status": "verified"|"disputed"|"unverified", "note": "..."}
 Quản trị viên:
@@ -15,6 +17,7 @@ Quản trị viên:
   POST /api/mod/matching/                     {"mode": "quick"|"deep"} bắt đầu quét (chạy nền); {"action": "cancel"} dừng
   GET  /api/admin/users/?q=...                tìm người dùng
   POST /api/admin/users/{id}/act/             {"action": "make_moderator"|"remove_moderator"|"lock"|"unlock"}
+  POST /api/mod/import/                       multipart file + source (+ dry_run=0 để nhập thật): nhập Excel/CSV
 Công khai:
   GET  /api/records/  /api/records/{id}/      bản ghi liệt sĩ (không lộ liên hệ người cung cấp)
   GET  /api/search/?q=&source=all|official|community&province=&year=&provider_role=
@@ -25,16 +28,17 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import mixins, permissions, serializers, status, viewsets
 from rest_framework.authtoken.models import Token
-from rest_framework.decorators import action, api_view, permission_classes
+from rest_framework.decorators import action, api_view, parser_classes, permission_classes
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 
-from matching.models import MartyrRecord, MatchPair
-from matching.presenters import compare_rows, pair_kind, side
+from matching.models import AuditLog, MartyrRecord, MatchPair
+from matching.presenters import compare_rows, pair_kind, pair_rules, side
 from matching.services import (
     ModerationError, approve, log_action, mark_contact_shared, reject, send_notification,
 )
 
-from .models import Comment, Notification, Post, ProviderRole, Report, ReviewStatus
+from .models import Comment, ContactRequest, Notification, Post, ProviderRole, Report, ReviewStatus
 from .notify import notify
 from .roles import IsAdmin, IsModerator, role_of, set_moderator
 from .search import apply_filters, apply_text_query
@@ -56,6 +60,8 @@ class RecordSerializer(serializers.ModelSerializer):
     verification_label = serializers.CharField(source="get_verification_display", read_only=True)
     provider_role_label = serializers.SerializerMethodField()
     original = serializers.SerializerMethodField(help_text="Nội dung gốc, đã bỏ liên hệ riêng tư")
+    contact_mode = serializers.SerializerMethodField(help_text="provider | none (luật D11)")
+    next_steps = serializers.SerializerMethodField()
 
     class Meta:
         model = MartyrRecord
@@ -66,6 +72,14 @@ class RecordSerializer(serializers.ModelSerializer):
 
     def get_original(self, obj):
         return {k: v for k, v in (obj.raw or {}).items() if k not in PRIVATE_RAW_KEYS}
+
+    def get_contact_mode(self, obj):
+        from .contact import record_contact_mode
+        return record_contact_mode(obj)
+
+    def get_next_steps(self, obj):
+        from .contact import next_steps
+        return next_steps(obj)
 
 
 class ModRecordSerializer(RecordSerializer):
@@ -168,6 +182,37 @@ def matching_run(request):
     return Response(st, status=status.HTTP_202_ACCEPTED)
 
 
+# --- Nhập file Excel/CSV (quản trị viên) -------------------------------------
+MAX_IMPORT_BYTES = 20 * 1024 * 1024
+
+
+@api_view(["POST"])
+@permission_classes([IsAdmin])
+@parser_classes([MultiPartParser, FormParser])
+def import_excel(request):
+    """multipart: file, source (tên nguồn), dry_run=1|0 (mặc định 1 = chỉ xem trước), sheet (tùy chọn).
+
+    Xem trước trả về cột đã nhận ra, 10 dòng đầu đã chuẩn hóa, số dòng bỏ qua và cảnh báo theo số dòng,
+    để người nhập kiểm tra trước khi bấm nhập thật. File lớn (hàng trăm nghìn dòng) nên dùng lệnh import_excel.
+    """
+    from matching.excel_import import ExcelImportError, import_file
+    f = request.FILES.get("file")
+    if not f:
+        return _bad("Chưa chọn file.")
+    if f.size > MAX_IMPORT_BYTES:
+        return _bad("File lớn hơn 20 MB: dùng lệnh 'python manage.py import_excel' trên máy chủ.")
+    dry = str(request.data.get("dry_run", "1")).lower() not in ("0", "false", "no")
+    try:
+        res = import_file(f.read(), f.name, request.data.get("source", ""), dry_run=dry,
+                          sheet=request.data.get("sheet") or None)
+    except ExcelImportError as e:
+        return _bad(str(e))
+    if not dry:
+        AuditLog.objects.create(actor=request.user, action="excel_import", target_type="file", target_id=0,
+                                detail={"file": f.name, "source": request.data.get("source", ""), **res.sync})
+    return Response({"dry_run": dry, **res.as_dict()})
+
+
 # --- Kiểm duyệt --------------------------------------------------------------
 @api_view(["GET"])
 @permission_classes([IsModerator])
@@ -179,6 +224,7 @@ def mod_summary(request):
         "contact_requests": MatchPair.objects.filter(status=MatchPair.Status.NOTIFIED, contact_shared_at__isnull=True)
         .filter(Q(consent_a=True) | Q(consent_b=True)).count(),
         "open_reports": Report.objects.filter(status=Report.Status.OPEN).count(),
+        "contact_requests_waiting": ContactRequest.objects.filter(status=ContactRequest.Status.WAITING_MOD).count(),
         "flagged_posts": Post.objects.filter(scam_flag=True).exclude(status=Post.Status.HIDDEN).count(),
         "unverified_records": MartyrRecord.objects.filter(verification=MartyrRecord.Verification.UNVERIFIED).count(),
         "role": role_of(request.user),
@@ -290,6 +336,7 @@ class ModMatchViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets
             "a": a, "b": b, "rows": compare_rows(pair, a, b), "review_note": pair.review_note,
             "consent_a": pair.consent_a, "consent_b": pair.consent_b,
             "contact_shared_at": pair.contact_shared_at,
+            "rules": pair_rules(pair),
         })
         return Response(data)
 
@@ -308,7 +355,8 @@ class ModMatchViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets
             elif act == "reject":
                 reject(pair, request.user, note)
             elif act == "contact_shared":
-                mark_contact_shared(pair, request.user)
+                mark_contact_shared(pair, request.user, provider_consent=str(
+                    request.data.get("provider_consent", "")).lower() in ("1", "true", "yes"))
             else:
                 return _bad("Thao tác không hợp lệ.")
         except ModerationError as e:
@@ -368,6 +416,69 @@ class ModReportViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
         rep.save(update_fields=["status"])
         log_action(request.user, f"report_{act}", rep)
         return Response(ModReportSerializer(rep).data)
+
+
+# --- Yêu cầu liên hệ (kiểm duyệt viên chuyển liên hệ) -------------------------
+class ModContactRequestSerializer(serializers.ModelSerializer):
+    """Phía kiểm duyệt: thấy liên hệ riêng tư của cả hai bên để chuyển cho nhau."""
+    status_label = serializers.CharField(source="get_status_display", read_only=True)
+    requester = serializers.SerializerMethodField()
+    target = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ContactRequest
+        fields = ["id", "kind", "status", "status_label", "message", "relation", "requester", "target", "created_at",
+                  "owner_responded_at", "provider_consent_at", "handled_at", "mod_note", "needs_provider_consent"]
+
+    needs_provider_consent = serializers.SerializerMethodField()
+
+    def get_needs_provider_consent(self, obj):
+        from .contact import needs_provider_consent
+        return obj.kind == "contact" and needs_provider_consent(obj)
+
+    def get_requester(self, obj):
+        u = obj.requester
+        prof = getattr(u, "profile", None)
+        return {"id": u.pk, "name": getattr(prof, "display_name", u.username), "email": u.email,
+                "phone": getattr(prof, "phone", ""), "contact": obj.requester_contact}
+
+    def get_target(self, obj):
+        if obj.post_id:
+            p = obj.post
+            prof = getattr(p.author, "profile", None)
+            return {"type": "post", "id": p.pk, "title": p.title, "external_url": p.external_url,
+                    "owner": {"name": getattr(prof, "display_name", ""), "email": p.author.email,
+                              "phone": getattr(prof, "phone", ""), "contact": p.contact_info}}
+        r = obj.record
+        return {"type": "record", "id": r.pk, "title": r.full_name, "source": r.source, "source_url": r.source_url,
+                "owner": {"name": r.provider_name, "phone": r.provider_phone, "address": r.provider_address}}
+
+
+class ModContactRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
+    """GET ?status=waiting_mod|all; POST {id}/act/ {"action", "note", "provider_consent"?}.
+
+    kind=contact: action forwarded|closed; người cung cấp không có tài khoản thì forwarded cần provider_consent=true.
+    kind=verify : action answered|closed, note = kết quả xác minh gửi cho người hỏi."""
+    permission_classes = [IsModerator]
+    serializer_class = ModContactRequestSerializer
+
+    def get_queryset(self):
+        qs = ContactRequest.objects.select_related("requester__profile", "post__author__profile", "record")
+        if self.action != "list":
+            return qs
+        st = self.request.query_params.get("status", ContactRequest.Status.WAITING_MOD)
+        return (qs if st == "all" else qs.filter(status=st)).order_by("created_at")
+
+    @action(detail=True, methods=["post"])
+    def act(self, request, pk=None):
+        from .contact import ContactError, mod_act
+        req = self.get_object()
+        try:
+            mod_act(req, request.user, request.data.get("action", ""), request.data.get("note", ""),
+                    provider_consent=str(request.data.get("provider_consent", "")).lower() in ("1", "true", "yes"))
+        except ContactError as e:
+            return _bad(str(e))
+        return Response(self.get_serializer(req).data)
 
 
 # --- Quản trị viên -----------------------------------------------------------

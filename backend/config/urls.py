@@ -15,6 +15,8 @@ router.register("records", mod_api.RecordViewSet, basename="record")
 router.register("mod/posts", mod_api.ModPostViewSet, basename="mod-post")
 router.register("mod/matches", mod_api.ModMatchViewSet, basename="mod-match")
 router.register("mod/reports", mod_api.ModReportViewSet, basename="mod-report")
+router.register("mod/contact-requests", mod_api.ModContactRequestViewSet, basename="mod-contact")
+router.register("contact-requests", views.ContactRequestViewSet, basename="contact-request")
 router.register("admin/users", mod_api.AdminUserViewSet, basename="admin-user")
 
 admin.site.site_header = "Tìm mộ liệt sĩ – Kiểm duyệt"
@@ -30,9 +32,11 @@ urlpatterns = [
     path("api/users/<int:user_id>/block/", views.block_user),
     path("api/provinces/", views.provinces),
     path("api/roles/", views.roles),
+    path("api/rules/", views.rules),
     path("api/search/", mod_api.search),
     path("api/mod/summary/", mod_api.mod_summary),
     path("api/mod/matching/", mod_api.matching_run),
+    path("api/mod/import/", mod_api.import_excel),
     path("api/app-config/", views.app_config),
     path("api/health/", views.health),
     path("api/", include(router.urls)),

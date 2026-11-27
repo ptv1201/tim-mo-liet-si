@@ -122,10 +122,20 @@ def send_notification(pair: MatchPair, user) -> int:
     return sent
 
 
+def _record_sides(pair: MatchPair):
+    return [it.record for it in (pair.item_a, pair.item_b) if it.record_id]
+
+
 def give_consent(pair: MatchPair, user) -> MatchPair:
-    """Người dùng đồng ý chia sẻ liên hệ. Khi mọi bên có tác giả đều đồng ý, báo cho admin trung gian."""
+    """Người dùng đồng ý chia sẻ liên hệ. Khi mọi bên có tác giả đều đồng ý, báo cho admin trung gian.
+
+    Bên kia là bản ghi không có người cung cấp (danh sách mộ…): không có ai để kết nối (luật D11)."""
+    from community.contact import NONE, record_contact_mode
     if pair.status != MatchPair.Status.NOTIFIED:
         raise ModerationError("Cặp khớp chưa được gửi thông báo.")
+    if any(record_contact_mode(r) == NONE for r in _record_sides(pair)):
+        raise ModerationError("Bên kia là dữ liệu mộ, không có người cung cấp để kết nối. "
+                              "Hãy xem hướng dẫn bước tiếp theo.")
     author_a, author_b = _authors(pair)
     if user == author_a:
         pair.consent_a = True
@@ -137,21 +147,29 @@ def give_consent(pair: MatchPair, user) -> MatchPair:
     log_action(user, "pair_consent", pair)
     ready = (author_a is None or pair.consent_a) and (author_b is None or pair.consent_b)
     if ready and not pair.contact_shared_at:
+        extra = (" Bên kia là bản ghi nguồn: gọi người cung cấp (SĐT trong bản ghi) hỏi ĐỒNG Ý trước khi chuyển."
+                 if _record_sides(pair) else "")
         for staff in User.objects.filter(is_staff=True, is_active=True):
             notify(staff, Notification.Kind.CONTACT, f"Cặp khớp #{pair.pk}: các bên đã đồng ý kết nối",
-                   "Vào trang quản trị để chuyển thông tin liên hệ.", match_id=pair.pk)
+                   "Vào trang quản trị để chuyển thông tin liên hệ." + extra, match_id=pair.pk)
     return pair
 
 
-def mark_contact_shared(pair: MatchPair, user) -> MatchPair:
+def mark_contact_shared(pair: MatchPair, user, provider_consent: bool = False) -> MatchPair:
+    from community.contact import NONE, record_contact_mode
     author_a, author_b = _authors(pair)
     if not ((author_a is None or pair.consent_a) and (author_b is None or pair.consent_b)):
         raise ModerationError("Chưa đủ sự đồng ý của các bên.")
+    records = _record_sides(pair)
+    if any(record_contact_mode(r) == NONE for r in records):
+        raise ModerationError("Bản ghi không có người cung cấp: không có liên hệ nào để chuyển.")
+    if records and not provider_consent:
+        raise ModerationError("Cần xác nhận người cung cấp trong bản ghi đã đồng ý cho liên hệ.")
     pair.contact_shared_at = timezone.now()
     pair.save(update_fields=["contact_shared_at", "updated_at"])
     for author in (author_a, author_b):
         if author:
             notify(author, Notification.Kind.CONTACT, "Đã kết nối liên hệ",
                    "Người kiểm duyệt đã chuyển thông tin liên hệ cho hai bên.", match_id=pair.pk)
-    log_action(user, "contact_shared", pair)
+    log_action(user, "contact_shared", pair, provider_consent=bool(records))
     return pair

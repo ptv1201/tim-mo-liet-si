@@ -1,0 +1,385 @@
+"""Danh mục các luật hệ thống áp dụng, kèm NGUYÊN NHÂN và CĂN CỨ cụ thể.
+
+Mỗi luật có:
+- ``title``  : tên ngắn
+- ``effect`` : luật làm gì (con số cụ thể trong code)
+- ``reason`` : vì sao cần luật này
+- ``basis``  : căn cứ (văn bản pháp luật, mốc lịch sử hành chính, thống kê từ dữ liệu thật, đặc điểm nghiệp vụ)
+- ``kind``   : "phap_ly" | "lich_su" | "du_lieu" | "nghiep_vu"
+- ``where``  : vị trí trong code
+
+Khi chấm một cặp, ``scoring.score`` ghi lại mã các luật đã kích hoạt (``breakdown["rules"]``);
+``explain`` đổi mã thành lời giải thích để người kiểm duyệt thấy VÌ SAO điểm là như vậy.
+
+Số liệu "du_lieu" đo trên CSDL thật ngày 26/11/2026 (600.459 bản ghi nguồn).
+Số hiệu văn bản pháp luật cần đối chiếu lại bản gốc trước khi đưa vào báo cáo chính thức.
+"""
+
+KIND_LABELS = {
+    "phap_ly": "Văn bản pháp luật",
+    "lich_su": "Mốc lịch sử hành chính",
+    "du_lieu": "Thống kê từ dữ liệu thật",
+    "nghiep_vu": "Đặc điểm nghiệp vụ / tiếng Việt",
+}
+
+# Các tỉnh hợp nhất sau năm 1976 và thời điểm tách lại (để giải thích luật tỉnh cũ)
+HISTORIC_PROVINCES = {
+    "ha nam ninh": ("Hà Nam Ninh", "1976–1991", "Hà Nam + Nam Định + Ninh Bình"),
+    "nghe tinh": ("Nghệ Tĩnh", "1976–1991", "Nghệ An + Hà Tĩnh"),
+    "binh tri thien": ("Bình Trị Thiên", "1976–1989", "Quảng Bình + Quảng Trị + Thừa Thiên"),
+    "ha son binh": ("Hà Sơn Bình", "1976–1991", "Hà Tây + Hòa Bình"),
+    "vinh phu": ("Vĩnh Phú", "1968–1996", "Vĩnh Phúc + Phú Thọ"),
+    "hai hung": ("Hải Hưng", "1968–1996", "Hải Dương + Hưng Yên"),
+    "ha bac": ("Hà Bắc", "1963–1996", "Bắc Ninh + Bắc Giang"),
+    "bac thai": ("Bắc Thái", "1965–1996", "Bắc Kạn + Thái Nguyên"),
+    "hoang lien son": ("Hoàng Liên Sơn", "1976–1991", "Lào Cai + Yên Bái (+ một phần Nghĩa Lộ)"),
+    "ha tuyen": ("Hà Tuyên", "1976–1991", "Hà Giang + Tuyên Quang"),
+    "cao lang": ("Cao Lạng", "1976–1978", "Cao Bằng + Lạng Sơn"),
+    "quang nam da nang": ("Quảng Nam – Đà Nẵng", "1976–1996", "Quảng Nam + Đà Nẵng"),
+    "nghia binh": ("Nghĩa Bình", "1976–1989", "Quảng Ngãi + Bình Định"),
+    "phu khanh": ("Phú Khánh", "1976–1989", "Phú Yên + Khánh Hòa"),
+    "thuan hai": ("Thuận Hải", "1976–1991", "Ninh Thuận + Bình Thuận"),
+    "gia lai kon tum": ("Gia Lai – Kon Tum", "1976–1991", "Gia Lai + Kon Tum"),
+    "song be": ("Sông Bé", "1976–1996", "Bình Dương + Bình Phước"),
+    "cuu long": ("Cửu Long", "1976–1991", "Vĩnh Long + Trà Vinh"),
+    "minh hai": ("Minh Hải", "1976–1996", "Cà Mau + Bạc Liêu"),
+    "hau giang cu": ("Hậu Giang (cũ)", "1976–1991", "Cần Thơ + Sóc Trăng"),
+}
+
+NQ_202 = ("Nghị quyết 202/2025/QH15 của Quốc hội về sắp xếp đơn vị hành chính cấp tỉnh "
+          "(63 → 34 tỉnh, thành; chính quyền mới hoạt động từ 01/07/2025)")
+NQ_1975 = ("Nghị quyết của Quốc hội khóa V (20/12/1975) về hợp nhất tỉnh; các tỉnh hợp nhất "
+           "tồn tại tới khi tách lại trong giai đoạn 1989–1997")
+ND_13 = "Nghị định 13/2023/NĐ-CP về bảo vệ dữ liệu cá nhân (hiệu lực 01/07/2023)"
+LUAT_BVDLCN = "Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 (hiệu lực 01/01/2026)"
+
+RULES: dict[str, dict] = {
+    # ------------------------------------------------------------------ so khớp: họ tên
+    "M01": {
+        "title": "Tên chính (chữ cuối) phải trùng",
+        "effect": "Nếu chữ cuối của hai họ tên khác nhau (sau khi bỏ dấu) thì độ giống tên tối đa 0,5.",
+        "reason": "Tên người Việt rất ngắn; khác một chữ cái là một người khác (An ≠ Anh, Hồ ≠ Thơ). "
+                  "Thuật toán so chuỗi thông thường lại cho \"Nguyễn Văn An\" và \"Nguyễn Văn Anh\" giống ~96%.",
+        "basis": ["Điều 26 Bộ luật Dân sự 2015: tên của cá nhân gồm họ, chữ đệm (nếu có) và tên — "
+                  "chữ cuối là tên gọi định danh",
+                  "Dữ liệu: 3.055 bản ghi có tên \"An\" trong 600.459 bản ghi — nếu nới lỏng sẽ kéo theo cả "
+                  "\"Anh\", \"Ân\"… thành hàng chục nghìn ứng viên sai"],
+        "kind": "nghiep_vu", "where": "matching/scoring.py::_one_name_sim",
+    },
+    "M02": {
+        "title": "Khác họ thì giảm độ giống tên",
+        "effect": "Hai bên đều ghi đủ họ tên mà khác họ: độ giống tên tối đa 0,65.",
+        "reason": "Cùng tên đệm và tên nhưng khác họ (Nguyễn Văn Dũng / Lý Văn Dũng) là hai người.",
+        "basis": ["Điều 26 Bộ luật Dân sự 2015 (họ là thành phần xác định dòng họ)"],
+        "kind": "nghiep_vu", "where": "matching/scoring.py::_one_name_sim",
+    },
+    "M03": {
+        "title": "Cùng họ, cùng tên, thiếu tên đệm vẫn coi là gần giống",
+        "effect": "Cùng chữ đầu (họ) và chữ cuối (tên): độ giống tên ít nhất 0,85.",
+        "reason": "Giấy báo tử, sổ quân thời chiến và bia mộ hay ghi tắt, bỏ tên đệm (Nguyễn An = Nguyễn Văn An).",
+        "basis": ["Quan sát trên dữ liệu bia mộ và bài đăng thân nhân"],
+        "kind": "nghiep_vu", "where": "matching/scoring.py::_one_name_sim",
+    },
+    "M04": {
+        "title": "Bỏ tiền tố danh xưng trước tên",
+        "effect": "Bỏ \"Liệt sĩ\", \"LS\", \"Đ/c\", \"Đồng chí\", \"Ông\", \"Bác\", \"Chú\"… trước khi so tên.",
+        "reason": "Cùng một người được ghi \"Liệt sĩ: Nguyễn Huế\" ở nguồn này và \"Nguyễn Huế\" ở nguồn khác.",
+        "basis": ["Dữ liệu chinhsachquandoi.gov.vn và danh sách mộ có tiền tố trong cột họ tên"],
+        "kind": "du_lieu", "where": "matching/normalize.py::norm_name",
+    },
+    "M05": {
+        "title": "Mộ không rõ tên không tham gia so khớp",
+        "effect": "Bản ghi tên \"Lạc danh\", \"Khuyết danh\", \"Vô danh\", \"Chưa rõ tên\"… bị loại khỏi so khớp "
+                  "(vẫn tìm được bằng ô tìm kiếm).",
+        "reason": "Không có tên thì không thể xác định người; nếu để lại, mọi mộ vô danh sẽ \"trùng tên\" với nhau.",
+        "basis": ["Dữ liệu: \"Lạc danh\" 10.009 bản ghi, \"Khuyết danh\" 4.027, \"Mộ LS chưa x.định tên\" 2.962, "
+                  "\"Chưa rõ tên\" 2.685, \"Mộ chưa rõ họ tên\" 1.995 — đây là 5 \"tên\" phổ biến nhất trong kho"],
+        "kind": "du_lieu", "where": "matching/normalize.py::is_nameless",
+    },
+    # ------------------------------------------------------------------ so khớp: năm
+    "M06": {
+        "title": "Năm sinh cho phép lệch tới 5 năm",
+        "effect": "Lệch 0 năm = 1,0; 1 = 0,9; 2 = 0,8; 3 = 0,6; 4 = 0,4; 5 = 0,2; hơn 5 năm = 0 và tính là mâu thuẫn. "
+                  "Trọng số 10.",
+        "reason": "Năm sinh thời chiến kém chính xác nhất trong các trường: nhiều thanh niên khai TĂNG tuổi để đủ tuổi "
+                  "nhập ngũ (năm sinh trên hồ sơ sớm hơn thật 1–3 năm), tính tuổi mụ, nhầm âm lịch – dương lịch. "
+                  "Thân nhân thường nhớ năm sinh thật, hồ sơ quân đội ghi năm đã khai.",
+        "basis": ["Đặc điểm hồ sơ quân nhân thời kỳ kháng chiến chống Mỹ (1955–1975)",
+                  "Đánh giá: thêm nhiễu \"khai tăng tuổi 1–3 năm\" vào bộ dữ liệu thử (evaluate_matching)"],
+        "kind": "nghiep_vu", "where": "matching/scoring.py::BIRTH_YEAR_SIM",
+    },
+    "M26": {
+        "title": "Năm hy sinh chỉ cho lệch tới 2 năm",
+        "effect": "Lệch 0 năm = 1,0; 1 = 0,8; 2 = 0,4; hơn 2 năm = 0 và tính là mâu thuẫn cứng. Trọng số 15.",
+        "reason": "Năm hy sinh có ở 80–100% bản ghi và ít sai hơn năm sinh; chỉ lệch khi ghi theo ngày báo tử "
+                  "hoặc nhầm năm. Lệch hơn 2 năm gần như chắc chắn là người khác.",
+        "basis": ["Dữ liệu: năm hy sinh có ở 79,5% danh sách mộ, 100% chinhsachquandoi, 98,7% nguoiduado"],
+        "kind": "du_lieu", "where": "matching/scoring.py::DEATH_YEAR_SIM",
+    },
+    "M25": {
+        "title": "Cùng họ, cùng tên nhưng khác tên đệm là người khác",
+        "effect": "Hai bên đều ghi tên đệm, cùng họ và tên chính nhưng tên đệm khác nhau (Văn / Đình / Hữu / Thị): "
+                  "độ giống tên tối đa 0,6 → điểm tối đa 40. Một bên không ghi tên đệm, hoặc tên đệm bên này nằm "
+                  "trong bên kia (\"Văn Hữu\" / \"Hữu\"), vẫn coi là gần giống (luật M03).",
+        "reason": "Họ và tên chính của người Việt trùng rất nhiều, nên tên đệm là phần phân biệt người. So chuỗi "
+                  "thông thường cho \"Nguyễn Văn Sơn\" và \"Nguyễn Đình Sơn\" giống ~80% nên trước đây lọt hàng chờ.",
+        "basis": ["Điều 26 Bộ luật Dân sự 2015 (họ, chữ đệm, tên)",
+                  "Dữ liệu: 438 bản ghi \"Nguyễn Văn An\"; phần lớn cặp chờ duyệt sai là khác tên đệm"],
+        "kind": "du_lieu", "where": "matching/scoring.py::_middle_differs",
+    },
+    "M07": {
+        "title": "Năm hợp lệ trong khoảng 1880 – năm hiện tại",
+        "effect": "Từ chối năm ngoài khoảng khi đăng bài; bộ trích xuất chỉ nhận năm 1880–2029.",
+        "reason": "Loại số nhầm là năm (số mộ, số hiệu đơn vị). Liệt sĩ sớm nhất trong dữ liệu là thời chống Pháp.",
+        "basis": ["Phạm vi các cuộc kháng chiến: chống Pháp (1945–1954), chống Mỹ (1955–1975), "
+                  "bảo vệ biên giới (1979–1989)"],
+        "kind": "lich_su", "where": "community/serializers.py::PostSerializer.validate; matching/extract.py::_YEAR4",
+    },
+    # ------------------------------------------------------------------ so khớp: địa danh
+    "M08": {
+        "title": "Quy đổi tên tỉnh cũ sang 34 tỉnh hiện hành",
+        "effect": "Mọi tên tỉnh (63 tỉnh trước 2025, tên viết tắt, tên hợp nhất cũ) được quy về mã tỉnh mới để lọc ứng viên.",
+        "reason": "Thân nhân ghi quê theo tên thời liệt sĩ nhập ngũ (Hà Nam Ninh, Hải Hưng…), "
+                  "còn người dùng hôm nay chọn tỉnh mới. Không quy đổi thì hai bên không bao giờ gặp nhau.",
+        "basis": [NQ_202, NQ_1975],
+        "kind": "phap_ly", "where": "matching/places.py",
+    },
+    "M09": {
+        "title": "Cùng tỉnh mới nhưng khác tỉnh cũ thì coi là khác nơi",
+        "effect": "Độ giống tỉnh = 0,3 thay vì 1,0 (VD Thái Bình và Hưng Yên, nay cùng là Hưng Yên).",
+        "reason": "Liệt sĩ hy sinh trước 2025 nên quê ghi theo tỉnh cũ. Hai tỉnh cũ khác nhau là hai quê khác nhau, "
+                  "dù năm 2025 đã sáp nhập.",
+        "basis": [NQ_202 + " — VD Thái Bình nhập vào Hưng Yên, Hà Nam + Nam Định nhập vào Ninh Bình"],
+        "kind": "phap_ly", "where": "matching/scoring.py::_province_sim",
+    },
+    "M10": {
+        "title": "Tên tỉnh hợp nhất thời 1976 ứng với nhiều tỉnh cũ",
+        "effect": "\"Hà Nam Ninh\" khớp với Hà Nam, Nam Định và Ninh Bình; \"Nghệ Tĩnh\" khớp Nghệ An, Hà Tĩnh…",
+        "reason": "Nhiều liệt sĩ hy sinh 1976–1989 (biên giới phía Bắc, Tây Nam) có quê ghi theo tên tỉnh hợp nhất.",
+        "basis": [NQ_1975, "Danh sách 20 tỉnh hợp nhất và năm tách: xem HISTORIC_PROVINCES"],
+        "kind": "lich_su", "where": "matching/places.py::_HISTORIC, _HISTORIC_MEMBERS",
+    },
+    "M11": {
+        "title": "Hà Tây được coi là cùng tỉnh cũ với Hà Nội",
+        "effect": "Không phạt khi một bên ghi Hà Tây, bên kia ghi Hà Nội.",
+        "reason": "Hà Tây đã nhập vào Hà Nội từ 2008; người khai sau 2008 thường ghi Hà Nội.",
+        "basis": ["Nghị quyết 15/2008/QH12 về điều chỉnh địa giới hành chính Hà Nội (hiệu lực 01/08/2008)"],
+        "kind": "phap_ly", "where": "matching/places.py::OLD_PROVINCE_OF",
+    },
+    "M12": {
+        "title": "Không dùng \"Gia Định\" làm tên tỉnh",
+        "effect": "Bỏ \"Gia Định\" khỏi bảng tên tỉnh cũ.",
+        "reason": "Sau khi bỏ dấu, \"gia đình\" (người thân) = \"gia định\" (tỉnh cũ), xuất hiện trong gần như mọi bài.",
+        "basis": ["Đặc điểm bỏ dấu tiếng Việt; đo trên 500 bài nhóm Facebook"],
+        "kind": "du_lieu", "where": "matching/places.py::_OLD",
+    },
+    # ------------------------------------------------------------------ so khớp: đơn vị, nghĩa trang
+    "M13": {
+        "title": "Quy đổi phiên hiệu đơn vị về một dạng, so theo từng cấp",
+        "effect": "\"Trung đoàn 24\" = \"E24\"; Sư đoàn = F, Tiểu đoàn = D, Đại đội = C, Quân khu = QK, Binh trạm = BT, "
+                  "\"Đoàn 559\" (hoặc ô chỉ ghi \"559\") = doan559, \"Huyện đội Vĩnh Linh\" = hd:vinh linh, "
+                  "hòm thư \"HT 810 860 A10 S21 Y27 C41\" = ht810, ht860, c41 và cả chuỗi (khác số hòm thư "
+                  "không tính là mâu thuẫn vì hòm thư đổi theo thời gian). "
+                  "Trùng một phiên hiệu = 1,0 (trọng số 15); cùng cấp khác số = 0 và là mâu thuẫn; "
+                  "chỉ khác cấp (E24 với F304) = không so được, không cộng không trừ.",
+        "reason": "Cùng một đơn vị được ghi đầy đủ hoặc ký hiệu tắt tùy người khai.",
+        "basis": ["Quy ước ký hiệu phiên hiệu đơn vị trong Quân đội nhân dân thời chiến "
+                  "(f = sư đoàn, e = trung đoàn, d = tiểu đoàn, c = đại đội)"],
+        "kind": "nghiep_vu", "where": "matching/normalize.py::unit_codes",
+    },
+    "M14": {
+        "title": "Bỏ từ chung trong tên nghĩa trang trước khi so",
+        "effect": "Bỏ \"nghĩa trang\", \"liệt sĩ\", \"quốc gia\", \"tỉnh\", \"huyện\"… rồi mới so.",
+        "reason": "Không bỏ thì \"Nghĩa trang liệt sĩ A\" và \"Nghĩa trang liệt sĩ B\" giống nhau tới 70%.",
+        "basis": ["Dữ liệu: 100% bản ghi danh sách mộ có cột nghĩa trang, gần như tất cả bắt đầu bằng \"Nghĩa trang\""],
+        "kind": "du_lieu", "where": "matching/scoring.py::_cemetery_sim",
+    },
+    # ------------------------------------------------------------------ so khớp: công thức tổng
+    "M15": {
+        "title": "Trường thiếu không cộng, không trừ",
+        "effect": "Chỉ tính trung bình có trọng số trên các trường CẢ HAI bên đều có.",
+        "reason": "Thân nhân thường chỉ biết vài thông tin; thiếu không có nghĩa là sai.",
+        "basis": ["Dữ liệu: chỉ 17,7% bản ghi có quê quán, 5,5% có đơn vị, 42,8% có năm sinh"],
+        "kind": "du_lieu", "where": "matching/scoring.py::score",
+    },
+    "M16": {
+        "title": "Hệ số độ phủ: ít bằng chứng thì giảm điểm",
+        "effect": "Điểm × (0,6 + 0,4 × min(1, tổng trọng số có mặt / 60)).",
+        "reason": "Hai bên chỉ có tên + năm mà trùng thì chưa chắc bằng hai bên có đủ 6 trường mà trùng.",
+        "basis": ["Nguyên tắc so khớp bản ghi (record linkage): độ tin cậy tăng theo số trường độc lập cùng khớp"],
+        "kind": "nghiep_vu", "where": "matching/scoring.py::score",
+    },
+    "M17": {
+        "title": "Tên giống dưới 70% thì điểm tối đa 40",
+        "effect": "Chặn trên 40 điểm.",
+        "reason": "Khác tên thì các trường khác trùng (cùng tỉnh, cùng năm) chỉ là trùng hợp.",
+        "basis": ["Tên là trường định danh chính (trọng số 35/100)"],
+        "kind": "nghiep_vu", "where": "matching/scoring.py::NAME_CAP",
+    },
+    "M18": {
+        "title": "Chỉ trùng mỗi tên thì điểm tối đa 45",
+        "effect": "Chặn trên 45 điểm (dưới ngưỡng hàng chờ 60).",
+        "reason": "Tên phổ biến trùng với hàng trăm người.",
+        "basis": ["Dữ liệu: 438 bản ghi tên \"Nguyễn Văn An\""],
+        "kind": "du_lieu", "where": "matching/scoring.py::NAME_ONLY_CAP",
+    },
+    "M19": {
+        "title": "Tên + một mốc năm chưa đủ: điểm tối đa 55",
+        "effect": "Nếu không có bằng chứng mạnh (quê, đơn vị, cha mẹ, nghĩa trang) và chưa trùng cả 2 mốc năm "
+                  "thì chặn ở 55 điểm.",
+        "reason": "\"Nguyễn Văn An, hy sinh 1972\" vẫn trùng với rất nhiều người.",
+        "basis": ["Dữ liệu: 50 bản ghi \"Nguyễn Văn An\" hy sinh đúng năm 1972"],
+        "kind": "du_lieu", "where": "matching/scoring.py::WEAK_EVIDENCE_CAP",
+    },
+    "M20": {
+        "title": "Mâu thuẫn mạnh thì nhân 0,75",
+        "effect": "Năm sinh lệch quá 5 năm, hoặc khác tỉnh hoàn toàn: điểm × 0,75.",
+        "reason": "Đây là dấu hiệu mạnh của hai người khác nhau, nhưng không loại hẳn vì dữ liệu có thể ghi sai.",
+        "basis": ["Đặc điểm nghiệp vụ: một mâu thuẫn chưa đủ để kết luận vì dữ liệu thời chiến hay sai"],
+        "kind": "nghiep_vu", "where": "matching/scoring.py::score",
+    },
+    "M24": {
+        "title": "Mâu thuẫn nhiều hơn bằng chứng thì điểm tối đa 55",
+        "effect": "Đếm mâu thuẫn cứng (năm sinh lệch > 5, năm hy sinh lệch > 2, khác tỉnh hoàn toàn, khác huyện, cùng cấp đơn vị khác số hiệu, khác tên cha mẹ) "
+                  "và mềm (cùng tỉnh mới khác tỉnh cũ, tính nửa). Nếu số bằng chứng mạnh không vượt số mâu thuẫn "
+                  "thì chặn ở 55 (dưới hàng chờ 60, vẫn hiện khi quét kỹ ngưỡng 50).",
+        "reason": "Bộ dữ liệu đánh giá cho thấy cặp cùng tên + cùng năm nhưng khác huyện, khác trung đoàn vẫn "
+                  "được 85 điểm. Khác nghĩa trang KHÔNG tính là mâu thuẫn vì hài cốt có thể đã được quy tập nơi khác. "
+                  "Khác tỉnh cũ chỉ tính nửa vì người khai sau 01/07/2025 có thể đã ghi theo tên tỉnh mới.",
+        "basis": ["Kết quả evaluate_matching: trước luật này 4/12 cặp khác người lọt ngưỡng 60 (precision 0,75)",
+                  NQ_202, "Hoạt động tìm kiếm, quy tập hài cốt liệt sĩ (mộ có thể được di chuyển)"],
+        "kind": "du_lieu", "where": "matching/scoring.py::conflicts, CONFLICT_CAP",
+    },
+    "M21": {
+        "title": "Ngưỡng điểm",
+        "effect": "< 30: không lưu; 30–59: điểm thấp (không làm phiền ai); ≥ 60: vào hàng chờ duyệt; "
+                  "quét kỹ dùng 50; hai bản ghi nguồn nghi trùng cần ≥ 85.",
+        "reason": "Cân bằng giữa bỏ sót (thân nhân mất cơ hội) và báo nhầm (làm phiền, gây hy vọng sai).",
+        "basis": ["Đo bằng bộ dữ liệu đánh giá: python manage.py evaluate_matching (xem BAO_CAO_TUAN.md)"],
+        "kind": "du_lieu", "where": "config/settings.py::MATCHING",
+    },
+    "M22": {
+        "title": "Gộp hai bản ghi nguồn cần cùng quê và họ tên gần như giống hệt",
+        "effect": "Cặp bản ghi–bản ghi chỉ vào hàng chờ khi tên ≥ 0,95, cùng tỉnh hoặc cùng huyện, không mâu thuẫn huyện.",
+        "reason": "Gộp nhầm hai liệt sĩ khác nhau làm sai lệch dữ liệu gốc — tệ hơn bỏ sót một cặp trùng.",
+        "basis": ["Dữ liệu: khoảng 1.470 cặp nghi trùng được phát hiện giữa các nguồn"],
+        "kind": "du_lieu", "where": "matching/pipeline.py::process_dirty",
+    },
+    "M23": {
+        "title": "Cặp đã từ chối chỉ mở lại khi điểm tăng ≥ 10",
+        "effect": "Không đưa lại cặp người duyệt đã từ chối, trừ khi có thêm thông tin làm điểm tăng rõ rệt.",
+        "reason": "Tôn trọng quyết định của người duyệt; tránh làm họ duyệt lại cùng một cặp nhiều lần.",
+        "basis": ["Quy trình kiểm duyệt có con người tham gia (human-in-the-loop)"],
+        "kind": "nghiep_vu", "where": "matching/pipeline.py::REJECT_REOPEN_DELTA",
+    },
+    # ------------------------------------------------------------------ quy tắc duyệt
+    "D01": {
+        "title": "Mọi bài đăng phải được duyệt trước khi công khai",
+        "effect": "Bài mới ở trạng thái \"Chờ kiểm duyệt\"; chỉ bài đã duyệt mới hiện công khai và vào so khớp.",
+        "reason": "Ngăn tin giả, lừa đảo \"chỉ mộ lấy tiền\", lộ thông tin cá nhân trước khi người khác thấy.",
+        "basis": ["Nghị định 147/2024/NĐ-CP về quản lý, cung cấp, sử dụng dịch vụ Internet và thông tin trên mạng "
+                  "(trách nhiệm ngăn chặn, gỡ bỏ thông tin vi phạm của bên cung cấp dịch vụ)"],
+        "kind": "phap_ly", "where": "community/views.py::PostViewSet.perform_create; settings.POST_PREMODERATION",
+    },
+    "D02": {
+        "title": "Sửa bài đã duyệt thì phải duyệt lại",
+        "effect": "Người dùng sửa bài → trạng thái về \"Chờ kiểm duyệt\".",
+        "reason": "Chặn cách lách: đăng nội dung sạch để được duyệt rồi sửa thành nội dung lừa đảo.",
+        "basis": ["Như D01"],
+        "kind": "nghiep_vu", "where": "community/views.py::PostViewSet.perform_update",
+    },
+    "D03": {
+        "title": "Từ chối phải ghi lý do",
+        "effect": "API trả lỗi nếu từ chối mà không có ghi chú; lý do được gửi tới người đăng.",
+        "reason": "Người đăng (thường là người cao tuổi) cần biết sửa gì; tránh duyệt tùy tiện.",
+        "basis": ["Nguyên tắc minh bạch; mọi thao tác ghi nhật ký (AuditLog)"],
+        "kind": "nghiep_vu", "where": "community/mod_api.py::ModPostViewSet.review",
+    },
+    "D04": {
+        "title": "Gắn cờ nghi lừa đảo theo từ khóa",
+        "effect": "Bài/bình luận chứa \"chuyển khoản\", \"đặt cọc\", \"lệ phí\", \"ngoại cảm\", \"STK\"… được gắn cờ "
+                  "để người duyệt xem kỹ; app luôn hiện cảnh báo không chuyển tiền.",
+        "reason": "Lừa đảo \"tìm mộ bằng ngoại cảm\", thu phí chỉ mộ là thủ đoạn phổ biến nhắm vào thân nhân liệt sĩ.",
+        "basis": ["Điều 174 Bộ luật Hình sự 2015 (tội lừa đảo chiếm đoạt tài sản)",
+                  "Cảnh báo của cơ quan chức năng về lừa đảo tìm mộ liệt sĩ, ngoại cảm"],
+        "kind": "phap_ly", "where": "matching/normalize.py::SCAM_KEYWORDS",
+    },
+    "D05": {
+        "title": "Không công khai thông tin liên hệ",
+        "effect": "Số điện thoại, email, địa chỉ chỉ người kiểm duyệt thấy; che dữ liệu cá nhân trước khi gửi AI.",
+        "reason": "Thân nhân liệt sĩ là đối tượng bị kẻ gian nhắm tới; lộ số điện thoại là bị gọi lừa.",
+        "basis": [ND_13, LUAT_BVDLCN],
+        "kind": "phap_ly", "where": "community/serializers.py (contact_info write_only); matching/normalize.py::redact_pii",
+    },
+    "D06": {
+        "title": "Kết quả khớp phải được người duyệt xác nhận trước khi báo",
+        "effect": "Máy chỉ đưa cặp vào hàng chờ; chỉ người duyệt mới gửi thông báo. Thông báo ghi rõ "
+                  "\"GỢI Ý, CHƯA XÁC MINH\".",
+        "reason": "Báo nhầm \"đã tìm thấy mộ\" gây tổn thương lớn cho gia đình.",
+        "basis": ["Pháp lệnh Ưu đãi người có công với cách mạng số 02/2020/UBTVQH14 và Nghị định 131/2021/NĐ-CP: "
+                  "xác định danh tính hài cốt liệt sĩ là việc của cơ quan nhà nước — hệ thống chỉ gợi ý"],
+        "kind": "phap_ly", "where": "matching/services.py::send_notification",
+    },
+    "D07": {
+        "title": "Chỉ kết nối liên hệ khi các bên đều đồng ý",
+        "effect": "Mỗi bên bấm \"Đồng ý chia sẻ liên hệ\"; đủ đồng ý thì người kiểm duyệt mới chuyển liên hệ.",
+        "reason": "Chia sẻ dữ liệu cá nhân cho bên thứ ba cần sự đồng ý của chủ thể dữ liệu.",
+        "basis": [ND_13 + " — Điều 11 (sự đồng ý của chủ thể dữ liệu)", LUAT_BVDLCN],
+        "kind": "phap_ly", "where": "matching/services.py::give_consent; community/contact.py",
+    },
+    "D08": {
+        "title": "Người dùng xóa được tài khoản và toàn bộ dữ liệu của mình",
+        "effect": "Xóa tài khoản kéo theo bài, bình luận, thông báo.",
+        "reason": "Quyền xóa dữ liệu của chủ thể dữ liệu.",
+        "basis": [ND_13 + " — Điều 9 (quyền của chủ thể dữ liệu)"],
+        "kind": "phap_ly", "where": "community/views.py::MeView.destroy",
+    },
+    "D09": {
+        "title": "Dữ liệu chưa rõ nguồn gốc gắn nhãn \"chưa xác minh\"",
+        "effect": "Danh sách mộ ~600.000 dòng từ file Excel gắn nguồn \"cộng đồng\", trạng thái chưa xác minh.",
+        "reason": "Chưa xác nhận file là của cơ quan nhà nước; người dùng cần biết mức tin cậy.",
+        "basis": ["Nguyên tắc ghi nguồn gốc dữ liệu (data provenance)"],
+        "kind": "nghiep_vu", "where": "matching/management/commands/import_mo_liet_si.py",
+    },
+    "D10": {
+        "title": "Yêu cầu liên hệ từ kết quả tìm kiếm đi qua người kiểm duyệt",
+        "effect": "Người tìm không thấy số điện thoại; gửi yêu cầu → người đăng đồng ý → người kiểm duyệt chuyển.",
+        "reason": "Vừa giúp thân nhân liên lạc được, vừa không để kẻ gian thu thập hàng loạt số điện thoại.",
+        "basis": [ND_13, LUAT_BVDLCN, "Giới hạn 5 yêu cầu/ngày/người để chống thu thập hàng loạt"],
+        "kind": "phap_ly", "where": "community/contact.py",
+    },
+    "D11": {
+        "title": "Liên hệ theo loại nguồn: dữ liệu admin nhập không có \"bên B\" để hỏi",
+        "effect": "Bài có tài khoản: hỏi người đăng trong app. Bài nhập từ Facebook: kiểm duyệt nhắn tác giả qua link gốc. "
+                  "Bản ghi có SĐT người cung cấp: kiểm duyệt gọi hỏi, phải xác nhận ĐỒNG Ý mới được chuyển số. "
+                  "Bản ghi không có ai (danh sách mộ, nguoiduado): không có nút liên hệ; app hiện hướng dẫn bước tiếp "
+                  "theo (nghĩa trang, UBND xã, Sở Nội vụ, giấy tờ, ADN) và nút \"Nhờ hỗ trợ xác minh\".",
+        "reason": "~98% bản ghi (583.582 mộ Excel + 7.183 nguoiduado) không có người cung cấp để liên lạc; nút \"liên hệ\" "
+                  "sẽ hứa điều hệ thống không làm được. Số điện thoại cựu chiến binh khai cho cơ quan nhà nước không có "
+                  "nghĩa là họ đồng ý cho người lạ gọi.",
+        "basis": [ND_13 + " — Điều 11 (sự đồng ý)", LUAT_BVDLCN,
+                  "Chính quyền địa phương 2 cấp (tỉnh, xã) từ 01/07/2025; mảng người có công chuyển về Bộ/Sở Nội vụ",
+                  "Dữ liệu: 5.178/9.694 bản ghi chinhsachquandoi có SĐT người cung cấp; 0 bản ghi Excel/nguoiduado có"],
+        "kind": "phap_ly", "where": "community/contact.py; matching/services.py::give_consent, mark_contact_shared",
+    },
+}
+
+
+def explain(rule_ids) -> list[dict]:
+    """Mã luật -> lời giải thích đầy đủ (giữ thứ tự, bỏ trùng)."""
+    out = []
+    for rid in dict.fromkeys(rule_ids or []):
+        base_id, _, extra = rid.partition(":")
+        r = RULES.get(base_id)
+        if not r:
+            continue
+        item = {"id": base_id, "kind_label": KIND_LABELS[r["kind"]], **r}
+        if base_id == "M10" and extra in HISTORIC_PROVINCES:
+            name, period, members = HISTORIC_PROVINCES[extra]
+            item["detail"] = f"Tỉnh {name} tồn tại {period}, gồm {members}."
+        out.append(item)
+    return out
+
+
+def catalog() -> list[dict]:
+    return [{"id": k, "kind_label": KIND_LABELS[v["kind"]], **v} for k, v in RULES.items()]

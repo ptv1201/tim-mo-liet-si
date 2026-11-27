@@ -153,6 +153,12 @@ fun PostDetailScreen(id: Long, back: () -> Unit, edit: () -> Unit) {
                         if (p.status == "active") OutlinedButton(onClick = { vm.onAction(PostDetailAction.MarkResolved) }) { Text("Đã tìm thấy") }
                         TextButton(onClick = { confirmDelete = true }) { Text("Xóa bài", color = MaterialTheme.colorScheme.error) }
                     } else {
+                        if (p.reviewStatus == ReviewStatus.APPROVED) {
+                            vn.timmolietsi.app.presentation.contact.ContactButton(
+                                vn.timmolietsi.app.domain.model.ContactTarget(
+                                    vn.timmolietsi.app.domain.model.ContactTargetType.POST, p.id, p.title),
+                            )
+                        }
                         OutlinedButton(onClick = { reportPost = true }) { Text("Báo cáo") }
                         TextButton(onClick = { confirmBlock = true }) { Text("Chặn người đăng") }
                     }

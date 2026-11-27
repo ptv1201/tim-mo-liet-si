@@ -5,6 +5,8 @@ import vn.timmolietsi.app.data.local.SessionStore
 import vn.timmolietsi.app.data.remote.HttpClient
 import vn.timmolietsi.app.data.repository.AdminRepositoryImpl
 import vn.timmolietsi.app.data.repository.AuthRepositoryImpl
+import vn.timmolietsi.app.data.repository.ContactRepositoryImpl
+import vn.timmolietsi.app.data.repository.QuickPostRepositoryImpl
 import vn.timmolietsi.app.data.repository.ConfigRepositoryImpl
 import vn.timmolietsi.app.data.repository.ModerationRepositoryImpl
 import vn.timmolietsi.app.data.repository.NotificationRepositoryImpl
@@ -13,6 +15,8 @@ import vn.timmolietsi.app.data.repository.SearchRepositoryImpl
 import vn.timmolietsi.app.domain.repository.AdminRepository
 import vn.timmolietsi.app.domain.repository.AuthRepository
 import vn.timmolietsi.app.domain.repository.ConfigRepository
+import vn.timmolietsi.app.domain.repository.ContactRepository
+import vn.timmolietsi.app.domain.repository.QuickPostRepository
 import vn.timmolietsi.app.domain.repository.ModerationRepository
 import vn.timmolietsi.app.domain.repository.NotificationRepository
 import vn.timmolietsi.app.domain.repository.PostRepository
@@ -21,6 +25,8 @@ import vn.timmolietsi.app.domain.usecase.DecideMatchUseCase
 import vn.timmolietsi.app.domain.usecase.GetCurrentUserUseCase
 import vn.timmolietsi.app.domain.usecase.LoginUseCase
 import vn.timmolietsi.app.domain.usecase.ManageUserUseCase
+import vn.timmolietsi.app.domain.usecase.QuickPostUseCase
+import vn.timmolietsi.app.domain.usecase.SendContactRequestUseCase
 import vn.timmolietsi.app.domain.usecase.RegisterUseCase
 import vn.timmolietsi.app.domain.usecase.ReviewPostUseCase
 import vn.timmolietsi.app.domain.usecase.SavePostUseCase
@@ -41,6 +47,8 @@ class AppContainer(context: Context) {
     val moderationRepository: ModerationRepository = ModerationRepositoryImpl(http)
     val adminRepository: AdminRepository = AdminRepositoryImpl(http)
     val configRepository: ConfigRepository = ConfigRepositoryImpl(http)
+    val quickPostRepository: QuickPostRepository = QuickPostRepositoryImpl(http)
+    val contactRepository: ContactRepository = ContactRepositoryImpl(http)
 
     val login = LoginUseCase(authRepository)
     val register = RegisterUseCase(authRepository)
@@ -50,4 +58,6 @@ class AppContainer(context: Context) {
     val reviewPost = ReviewPostUseCase(moderationRepository)
     val decideMatch = DecideMatchUseCase(moderationRepository)
     val manageUser = ManageUserUseCase(adminRepository)
+    val quickPost = QuickPostUseCase(quickPostRepository)
+    val sendContact = SendContactRequestUseCase(contactRepository)
 }

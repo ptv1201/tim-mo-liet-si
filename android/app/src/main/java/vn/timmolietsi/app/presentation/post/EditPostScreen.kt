@@ -65,7 +65,7 @@ private val GRAVE = listOf(
 )
 
 @Composable
-fun EditPostScreen(editId: Long?, back: () -> Unit, onSaved: (Long) -> Unit) {
+fun EditPostScreen(editId: Long?, back: () -> Unit, openQuick: () -> Unit = {}, onSaved: (Long) -> Unit) {
     val vm = appViewModel(key = "edit-${editId ?: "new"}") { EditPostViewModel(it.postRepository, it.savePost, it.currentUser) }
     val s by vm.state.collectAsStateWithLifecycle()
     val toast = rememberToaster()
@@ -84,6 +84,9 @@ fun EditPostScreen(editId: Long?, back: () -> Unit, onSaved: (Long) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (editId == null) {
+                androidx.compose.material3.OutlinedButton(onClick = openQuick, modifier = Modifier.fillMaxWidth()) {
+                    Text("Không muốn điền nhiều ô? Viết một đoạn, máy đọc giúp")
+                }
                 Text("Mục đích đăng bài:", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(s.kind == PostKind.SEEKING, { vm.onAction(EditPostAction.Kind(PostKind.SEEKING)) }, label = { Text("Tìm mộ") })

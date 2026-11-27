@@ -70,6 +70,10 @@ DATABASES = {
     )
 }
 IS_POSTGRES = DATABASES["default"]["ENGINE"].endswith("postgresql")
+if not IS_POSTGRES:
+    # SQLite chỉ cho một bên ghi một lúc; mặc định chờ khóa 5 giây thì lượt quét nền bị "database is locked"
+    # khi người kiểm duyệt đang duyệt trên app. Chờ tới 30 giây.
+    DATABASES["default"].setdefault("OPTIONS", {})["timeout"] = 30
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 8}},
@@ -104,7 +108,7 @@ REST_FRAMEWORK = {
         "rest_framework.throttling.AnonRateThrottle",
         "rest_framework.throttling.UserRateThrottle",
     ],
-    "DEFAULT_THROTTLE_RATES": {"anon": "60/min", "user": "120/min", "login": "10/min"},
+    "DEFAULT_THROTTLE_RATES": {"anon": "60/min", "user": "120/min", "login": "10/min", "contact": "20/hour"},
 }
 
 # --- So khớp -----------------------------------------------------------------
@@ -118,7 +122,7 @@ MATCHING = {
     # Vùng "sát ngưỡng" mới gọi LLM xếp hạng lại
     "LLM_RERANK_BAND": (50.0, 80.0),
     "MAX_CANDIDATES": 50,
-    "SCORER_VERSION": "score-v6",
+    "SCORER_VERSION": "score-v8",
 }
 
 # --- DeepSeek (tùy chọn). Không có API key thì chỉ dùng tầng luật -------------

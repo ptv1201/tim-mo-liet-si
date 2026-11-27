@@ -21,7 +21,7 @@ from .extract import content_hash, current_version, extract_text, stable_json_ha
 from .models import Extraction, JobState, MartyrRecord, MatchItem, MatchPair, SourceType
 from .places import PROVINCE_ALIASES
 from .normalize import (
-    given_name, norm, norm_name, norm_place, old_province_keys, province_keys, redact_pii, split_aliases,
+    given_name, is_nameless, norm, norm_name, norm_place, old_province_keys, province_keys, redact_pii, split_aliases,
     unit_codes,
 )
 from .scoring import Profile, score
@@ -163,7 +163,8 @@ def _save_item(item: MatchItem, keys: dict):
 
 def _keys(name, aliases, birth, death, provinces, district, commune, units, parents, cemetery,
           old_provinces=()) -> dict:
-    nn = norm_name(name or "")
+    # Mộ không rõ tên không tham gia so khớp (luật M05); vẫn tìm được qua ô tìm kiếm
+    nn = "" if is_nameless(name or "") else norm_name(name or "")
     return {
         "norm_name": nn[:120],
         "given_name": given_name(nn)[:30],
@@ -222,7 +223,10 @@ def upsert_item_for_post(post: Post) -> MatchItem:
     item = getattr(post, "match_item", None) or MatchItem(post=post, kind=post.kind)
     item.kind = post.kind
     # Chỉ bài đã được kiểm duyệt mới vào kho so khớp
-    item.active = post.status == Post.Status.ACTIVE and post.review_status == "approved"
+    active = post.status == Post.Status.ACTIVE and post.review_status == "approved"
+    if active and not item.active:
+        item.dirty = True  # vừa được duyệt: khóa có thể không đổi nhưng chưa từng được tìm ứng viên
+    item.active = active
     return _save_item(item, keys)
 
 

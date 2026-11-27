@@ -56,10 +56,21 @@
   </tbody>
 </table>
 
+<div class="rv-card">
+  <h3>Vì sao điểm là {{ pair.score|floatformat:1 }}: các luật đã áp dụng</h3>
+  {% for r in rules %}
+    <details><summary><b>{{ r.id }}</b> – {{ r.title }} <small>({{ r.kind_label }})</small></summary>
+      <p>{{ r.effect }}</p><p><i>Nguyên nhân:</i> {{ r.reason }}</p>
+      {% if r.detail %}<p><i>Chi tiết:</i> {{ r.detail }}</p>{% endif %}
+      <p><i>Căn cứ:</i></p><ul>{% for b in r.basis %}<li>{{ b }}</li>{% endfor %}</ul>
+    </details>
+  {% endfor %}
+</div>
+
 {% if contacts %}
 <div class="rv-card">
   <h3>Kết nối liên hệ (chỉ admin thấy)</h3>
-  {% for c in contacts %}<p>{{ c.name }} – {{ c.email }} {{ c.phone }} – {% if c.consent %}✅ đã đồng ý{% else %}⏳ chưa đồng ý{% endif %}</p>{% endfor %}
+  {% for c in contacts %}<p>{{ c.name }} – {{ c.email }} {{ c.phone }} – {% if c.record %}☎ cần gọi hỏi đồng ý{% elif c.consent %}✅ đã đồng ý{% else %}⏳ chưa đồng ý{% endif %}</p>{% endfor %}
   {% if pair.contact_shared_at %}<p>Đã chuyển liên hệ lúc {{ pair.contact_shared_at }}</p>{% endif %}
 </div>
 {% endif %}
@@ -73,7 +84,7 @@
     {% endif %}
     {% if pair.status == "approved" %}<button class="b-ok" name="action" value="notify">Gửi thông báo</button>{% endif %}
     {% if pair.status != "notified" and pair.status != "rejected" %}<button class="b-no" name="action" value="reject">Từ chối</button>{% endif %}
-    {% if pair.status == "notified" and not pair.contact_shared_at %}<button class="b-n" name="action" value="contact_shared">Đánh dấu đã chuyển liên hệ</button>{% endif %}
+    {% if pair.status == "notified" and not pair.contact_shared_at %}<label><input type="checkbox" name="provider_consent" value="1"> Người cung cấp trong bản ghi đã đồng ý (nếu có)</label> <button class="b-n" name="action" value="contact_shared">Đánh dấu đã chuyển liên hệ</button>{% endif %}
   </div>
 </form>
 

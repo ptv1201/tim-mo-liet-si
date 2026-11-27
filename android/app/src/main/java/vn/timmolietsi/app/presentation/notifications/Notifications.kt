@@ -48,6 +48,7 @@ sealed interface NotificationsEffect {
     data class OpenPost(val id: Long) : NotificationsEffect
     data object OpenMatches : NotificationsEffect
     data object OpenModeration : NotificationsEffect
+    data object OpenContacts : NotificationsEffect
 }
 
 class NotificationsViewModel(private val repo: NotificationRepository) :
@@ -62,6 +63,7 @@ class NotificationsViewModel(private val repo: NotificationRepository) :
                 setState { copy(items = items?.map { if (it.id == n.id) it.copy(isRead = true) else it }) }
                 when {
                     n.forReview -> emit(NotificationsEffect.OpenModeration)
+                    n.contactRequestId != null -> emit(NotificationsEffect.OpenContacts)
                     n.kind == "match" || n.kind == "contact" -> emit(NotificationsEffect.OpenMatches)
                     n.postId != null -> emit(NotificationsEffect.OpenPost(n.postId))
                 }
@@ -76,7 +78,10 @@ class NotificationsViewModel(private val repo: NotificationRepository) :
 }
 
 @Composable
-fun NotificationsScreen(back: () -> Unit, openPost: (Long) -> Unit, openMatches: () -> Unit, openModeration: () -> Unit) {
+fun NotificationsScreen(
+    back: () -> Unit, openPost: (Long) -> Unit, openMatches: () -> Unit, openModeration: () -> Unit,
+    openContacts: () -> Unit = {},
+) {
     val vm = appViewModel { NotificationsViewModel(it.notificationRepository) }
     val s by vm.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.onAction(NotificationsAction.Load) }
@@ -86,6 +91,7 @@ fun NotificationsScreen(back: () -> Unit, openPost: (Long) -> Unit, openMatches:
                 is NotificationsEffect.OpenPost -> openPost(it.id)
                 NotificationsEffect.OpenMatches -> openMatches()
                 NotificationsEffect.OpenModeration -> openModeration()
+                NotificationsEffect.OpenContacts -> openContacts()
             }
         }
     }
@@ -97,7 +103,12 @@ fun NotificationsScreen(back: () -> Unit, openPost: (Long) -> Unit, openMatches:
         val list = s.items
         if (list == null) { if (s.error != null) ErrorText(s.error) else Loading(); return@Scaffold }
         LazyColumn(Modifier.fillMaxSize().padding(inner)) {
-            item { OutlinedButton(onClick = openMatches, modifier = Modifier.fillMaxWidth().padding(12.dp)) { Text("Kết quả khớp của tôi") } }
+            item {
+                Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = openMatches, modifier = Modifier.weight(1f)) { Text("Kết quả khớp") }
+                    OutlinedButton(onClick = openContacts, modifier = Modifier.weight(1f)) { Text("Yêu cầu liên hệ") }
+                }
+            }
             if (list.isEmpty()) item { Text("Chưa có thông báo.", Modifier.padding(16.dp)) }
             items(list, key = { it.id }) { n ->
                 Card(
@@ -165,9 +176,11 @@ fun MyMatchesScreen(back: () -> Unit, openPost: (Long) -> Unit) {
                         Field("Liệt sĩ", m.otherName); Field("Nơi an táng", m.otherCemetery)
                         Field("Vị trí mộ", m.otherGrave); Field("Nguồn dữ liệu", m.otherSource)
                         if (m.reason.isNotBlank()) Text("Ghi chú: ${m.reason}", style = MaterialTheme.typography.bodySmall)
+                        if (m.otherContactMode == "none") vn.timmolietsi.app.presentation.contact.NextStepsCard(m.nextSteps)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             m.otherPostId?.let { pid -> OutlinedButton(onClick = { openPost(pid) }) { Text("Xem bài") } }
                             when {
+                                m.otherContactMode == "none" -> {}
                                 m.contactShared -> Text("Đã kết nối liên hệ qua người kiểm duyệt.", Modifier.padding(top = 12.dp))
                                 m.myConsent -> Text("Bạn đã đồng ý. Đang chờ bên kia.", Modifier.padding(top = 12.dp))
                                 else -> Button(onClick = { vm.onAction(MyMatchesAction.Consent(m.id)) }) { Text("Đồng ý kết nối") }

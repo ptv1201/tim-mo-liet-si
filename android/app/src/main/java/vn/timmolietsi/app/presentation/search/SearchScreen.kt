@@ -87,6 +87,7 @@ fun SearchScreen(
                 TextButton(onClick = openProfile) { Text("👤", style = MaterialTheme.typography.titleMedium) }
             }
         },
+        // Đăng bài kiểu Facebook: mở thẳng ô viết tự do (form đầy đủ vẫn mở được từ màn hình đó)
         floatingActionButton = { ExtendedFloatingActionButton(onClick = createPost) { Text("+ Đăng bài") } },
     ) { inner ->
         LazyColumn(Modifier.fillMaxSize().padding(inner)) {
@@ -122,8 +123,10 @@ fun SearchScreen(
             itemsIndexed(s.items, key = { _, it -> if (it is SearchItem.PostItem) "p${it.post.id}" else "r${(it as SearchItem.RecordItem).record.id}" }) { i, item ->
                 if (i >= s.items.size - 5) LaunchedEffect(s.items.size) { vm.onAction(SearchAction.LoadMore) }
                 when (item) {
-                    is SearchItem.PostItem -> PostCard(item.post) { openPost(item.post.id) }
-                    is SearchItem.RecordItem -> RecordCard(item.record) { openRecord(item.record.id) }
+                    is SearchItem.PostItem -> PostCard(item.post, showContact = true) { openPost(item.post.id) }
+                    is SearchItem.RecordItem -> RecordCard(item.record, showContact = !s.systemRole.canModerate) {
+                        openRecord(item.record.id)
+                    }
                 }
             }
             item {
@@ -140,7 +143,7 @@ fun SearchScreen(
 }
 
 @Composable
-fun PostCard(p: Post, onClick: () -> Unit) {
+fun PostCard(p: Post, showContact: Boolean = false, onClick: () -> Unit) {
     Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clickable(onClick = onClick)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -161,12 +164,18 @@ fun PostCard(p: Post, onClick: () -> Unit) {
                     if (p.images.isNotEmpty()) " · ${p.images.size} ảnh" else "",
                 style = MaterialTheme.typography.labelSmall,
             )
+            if (showContact && !p.isOwner && p.reviewStatus == ReviewStatus.APPROVED) {
+                vn.timmolietsi.app.presentation.contact.ContactButton(
+                    vn.timmolietsi.app.domain.model.ContactTarget(
+                        vn.timmolietsi.app.domain.model.ContactTargetType.POST, p.id, p.title),
+                )
+            }
         }
     }
 }
 
 @Composable
-fun RecordCard(r: MartyrRecord, onClick: () -> Unit) {
+fun RecordCard(r: MartyrRecord, showContact: Boolean = false, onClick: () -> Unit) {
     Card(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clickable(onClick = onClick),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
@@ -185,6 +194,19 @@ fun RecordCard(r: MartyrRecord, onClick: () -> Unit) {
             if (r.cemetery.isNotBlank()) Text("An táng: ${r.cemetery}", style = MaterialTheme.typography.bodySmall, maxLines = 2,
                 overflow = TextOverflow.Ellipsis)
             Text("Người cung cấp: ${r.providerName} (${r.providerRoleLabel})", style = MaterialTheme.typography.labelSmall)
+            if (showContact) {
+                val target = vn.timmolietsi.app.domain.model.ContactTarget(
+                    vn.timmolietsi.app.domain.model.ContactTargetType.RECORD, r.id, r.fullName)
+                if (r.contactMode == "provider") {
+                    vn.timmolietsi.app.presentation.contact.ContactButton(target)
+                } else {
+                    // Dữ liệu admin nhập, không có người để liên hệ (luật D11): chỉ dẫn bước tiếp theo + nhờ xác minh
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = onClick) { Text("Xem bước tiếp theo") }
+                        vn.timmolietsi.app.presentation.contact.ContactButton(target, verify = true)
+                    }
+                }
+            }
         }
     }
 }

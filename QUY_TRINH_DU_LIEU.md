@@ -91,7 +91,7 @@ Bài đăng gồm hai phần: các **ô form** (họ tên, năm sinh, quê, đơ
 1. **Tầng luật (miễn phí, luôn chạy)**: dùng biểu thức chính quy để bắt "Liệt sĩ Nguyễn Văn A", "sinh năm 1950", "quê …", "hy sinh 1972", "E24/F304", "nghĩa trang …", "tên cha/mẹ …". Có kiểm tra tên hợp lý (phải có họ Việt) và chặn bắt lố (tên không vắt qua dòng, quê dừng ở "hy sinh/nhập ngũ").
 2. **Gộp với ô form**: ô form luôn được ưu tiên. Phần trích từ mô tả chỉ bổ sung ô còn trống.
 3. **Tầng DeepSeek (tuỳ chọn, chỉ khi cần)**: xem mục 8.
-4. **Lưu cache**: kết quả lưu trong bảng `Extraction`, khoá theo `content_hash` (băm nội dung bài) và `extractor_version` (hiện là `rules-v4`). Nội dung bài không đổi thì **không trích lại**. Khi luật được nâng cấp, chỉ cần tăng phiên bản là hệ thống trích lại.
+4. **Lưu cache**: kết quả lưu trong bảng `Extraction`, khoá theo `content_hash` (băm nội dung bài) và `extractor_version` (hiện là `rules-v6`). Nội dung bài không đổi thì **không trích lại**. Khi luật được nâng cấp, chỉ cần tăng phiên bản là hệ thống trích lại.
 
 Bình luận cũng được trích như bài đăng nếu có thông tin liệt sĩ.
 
@@ -125,7 +125,7 @@ Các luật chặn khớp nhầm:
 **6.4. Kết quả**
 - Điểm ≥ **60**: cặp vào **hàng chờ duyệt**. Chế độ **Quét kỹ** (admin bấm tay) dùng ngưỡng thấp hơn là 50.
 - Hai bản ghi nguồn giống nhau ≥ **85**: nghi **trùng lặp**, cần người duyệt xác nhận trước khi gộp.
-- Mọi cặp được lưu trong `MatchPair` cùng phiên bản bộ chấm điểm (`score-v6`). Cặp đã chấm mà hai bên không đổi thì không chấm lại. Cặp người duyệt đã từ chối thì không hiện lại.
+- Mọi cặp được lưu trong `MatchPair` cùng phiên bản bộ chấm điểm (`score-v8`). Cặp đã chấm mà hai bên không đổi thì không chấm lại. Cặp người duyệt đã từ chối thì không hiện lại.
 
 ---
 

@@ -59,4 +59,8 @@ class ScoringTests(SimpleTestCase):
         from matching.scoring import _one_name_sim
         self.assertLessEqual(_one_name_sim("nguyen dinh ho", "nguyen van tho"), 0.5)
         self.assertLessEqual(_one_name_sim("nguyen dinh ho", "nguyen van hao"), 0.5)
-        self.assertGreaterEqual(_one_name_sim("nguyen dinh ho", "nguyen van ho"), 0.85)
+        # Luật M25: cùng họ, cùng tên, cả hai ghi tên đệm mà khác nhau (Đình / Văn) là người khác
+        self.assertLessEqual(_one_name_sim("nguyen dinh ho", "nguyen van ho"), 0.6)
+        # Một bên không ghi tên đệm, hoặc tên đệm lồng nhau, thì vẫn gần giống
+        self.assertGreaterEqual(_one_name_sim("nguyen ho", "nguyen van ho"), 0.85)
+        self.assertGreaterEqual(_one_name_sim("tran van huu nghia", "tran huu nghia"), 0.85)

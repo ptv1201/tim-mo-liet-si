@@ -233,3 +233,63 @@ class Notification(models.Model):
         if not self.read_at:
             self.read_at = timezone.now()
             self.save(update_fields=["read_at"])
+
+
+class ContactRequest(models.Model):
+    """Người tìm thấy một bài/bản ghi trong kết quả tìm kiếm muốn liên hệ người cung cấp thông tin.
+
+    Không ai thấy số điện thoại của ai: yêu cầu đi qua người đăng bài (đồng ý / từ chối) rồi qua người kiểm duyệt
+    chuyển liên hệ (luật D07, D10). Với bản ghi nguồn (không có tài khoản người đăng), người kiểm duyệt tự liên hệ
+    người cung cấp theo thông tin riêng tư trong bản ghi.
+    """
+
+    class Status(models.TextChoices):
+        WAITING_OWNER = "waiting_owner", "Chờ người đăng đồng ý"
+        WAITING_MOD = "waiting_mod", "Chờ người kiểm duyệt chuyển liên hệ"
+        DECLINED = "declined", "Người đăng từ chối"
+        FORWARDED = "forwarded", "Đã chuyển liên hệ"
+        ANSWERED = "answered", "Đã phản hồi xác minh"
+        CLOSED = "closed", "Đã đóng"
+
+    class Kind(models.TextChoices):
+        CONTACT = "contact", "Kết nối liên hệ"
+        # Bản ghi không có người cung cấp (danh sách mộ, nguoiduado): không có ai để kết nối,
+        # người kiểm duyệt giúp đối chiếu với nghĩa trang / cơ quan chức năng (luật D11)
+        VERIFY = "verify", "Nhờ hỗ trợ xác minh"
+
+    requester = models.ForeignKey(User, on_delete=models.CASCADE, related_name="contact_requests")
+    post = models.ForeignKey(Post, null=True, blank=True, on_delete=models.CASCADE, related_name="contact_requests")
+    record = models.ForeignKey("matching.MartyrRecord", null=True, blank=True, on_delete=models.CASCADE,
+                               related_name="contact_requests")
+    message = models.CharField("lời nhắn", max_length=500)
+    # Cách liên hệ người gửi muốn cung cấp: chỉ người kiểm duyệt thấy
+    requester_contact = models.CharField("liên hệ của người gửi (riêng tư)", max_length=200, blank=True)
+    relation = models.CharField("quan hệ với liệt sĩ", max_length=12, choices=ProviderRole.choices,
+                                default=ProviderRole.RELATIVE)
+    kind = models.CharField(max_length=8, choices=Kind.choices, default=Kind.CONTACT)
+    status = models.CharField(max_length=14, choices=Status.choices, db_index=True)
+    # Người cung cấp KHÔNG có tài khoản (bản ghi nguồn, bài Facebook): người kiểm duyệt xác nhận đã hỏi và
+    # được họ đồng ý trước khi chuyển số của họ cho người tìm (luật D07, D11)
+    provider_consent_at = models.DateTimeField("người cung cấp đồng ý lúc", null=True, blank=True)
+    owner_responded_at = models.DateTimeField(null=True, blank=True)
+    handled_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    handled_at = models.DateTimeField(null=True, blank=True)
+    mod_note = models.CharField("ghi chú kiểm duyệt", max_length=500, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "yêu cầu liên hệ"
+        verbose_name_plural = "yêu cầu liên hệ"
+        constraints = [models.CheckConstraint(
+            condition=(models.Q(post__isnull=False, record__isnull=True)
+                       | models.Q(post__isnull=True, record__isnull=False)),
+            name="contact_request_one_target")]
+
+    def __str__(self):
+        return f"Yêu cầu liên hệ #{self.pk}"
+
+    @property
+    def target_title(self) -> str:
+        return self.post.title if self.post_id else f"{self.record.full_name} ({self.record.source})"

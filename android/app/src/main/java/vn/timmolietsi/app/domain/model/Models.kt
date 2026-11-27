@@ -169,6 +169,9 @@ data class MartyrRecord(
     /** Chỉ có khi kiểm duyệt viên xem */
     val providerPhone: String = "",
     val providerAddress: String = "",
+    /** "provider" = có người cung cấp để kiểm duyệt hỏi; "none" = chỉ có thông tin mộ (luật D11). */
+    val contactMode: String = "none",
+    val nextSteps: List<String> = emptyList(),
 )
 
 sealed interface SearchItem {
@@ -190,6 +193,7 @@ data class Comment(val id: Long, val parentId: Long?, val author: Author, val bo
 data class AppNotification(
     val id: Long, val kind: String, val title: String, val body: String, val isRead: Boolean,
     val postId: Long?, val matchId: Long?, val forReview: Boolean, val createdAt: String,
+    val contactRequestId: Long? = null,
 )
 
 /** Kết quả khớp đã gửi cho người dùng (không có liên hệ của bên kia). */
@@ -205,6 +209,9 @@ data class MyMatch(
     val otherPostId: Long?,
     val myConsent: Boolean,
     val contactShared: Boolean,
+    /** owner | external | provider | none: "none" = bên kia là dữ liệu mộ, không có ai để kết nối. */
+    val otherContactMode: String = "owner",
+    val nextSteps: List<String> = emptyList(),
 )
 
 // ---------------- Kiểm duyệt & quản trị ----------------

@@ -14,7 +14,7 @@ from .normalize import norm, norm_name, province_keys, redact_pii, split_aliases
 
 log = logging.getLogger(__name__)
 
-RULE_VERSION = "rules-v4"
+RULE_VERSION = "rules-v6"
 LLM_VERSION = "llm-v1"
 
 # Từ khóa cho thấy văn bản có thông tin hữu ích cho việc tìm mộ
@@ -34,10 +34,13 @@ _NAME_AFTER = re.compile(
 )
 _CEMETERY = re.compile(r"(?i)(nghĩa trang[^\n,.;]{2,80})")
 _YEAR4 = r"((?:18[89]|19\d|20[0-2])\d)\b"  # chỉ năm hợp lý 1880-2029
-_BIRTH = re.compile(r"(?:sinh|sn|năm sinh)\s*(?:năm)?\s*[:\-]?\s*(?:\d{1,2}[/\-.]){0,2}" + _YEAR4, re.I)
-_DEATH = re.compile(r"(?:hy sinh|hi sinh|mất|tử trận)[^\d\n]{0,25}(?:\d{1,2}[/\-.]){0,2}" + _YEAR4, re.I)
+# Nhận cả chữ gõ không dấu ("sinh nam 1950", "que Hai Hau"); "hy sinh năm 1972" KHÔNG phải năm sinh
+_BIRTH = re.compile(r"(?<!hy )(?<!hi )(?:\bsinh|\bsn|năm sinh|nam sinh)\s*(?:năm|nam)?\s*[:\-]?\s*(?:\d{1,2}[/\-.]){0,2}"
+                    + _YEAR4, re.I)
+_DEATH = re.compile(r"(?:hy sinh|hi sinh|mất|tử trận|tu tran)[^\d\n]{0,25}(?:\d{1,2}[/\-.]){0,2}" + _YEAR4, re.I)
 # Quê quán: dừng ở cụm "hy sinh/nhập ngũ/sinh năm…" để không ôm cả câu sau
-_HOMETOWN = re.compile(r"(?i)\bquê(?:\s*quán)?\s*[:\-]?\s*([^\n.;]{3,120}?)(?=\s*,?\s*(?:hy sinh|hi sinh|nhập ngũ|sinh năm|đơn vị)|[\n.;]|$)")
+_HOMETOWN = re.compile(r"(?i)\b(?:quê|que)(?:\s*(?:quán|quan))?\b\s*[:\-]?\s*([^\n.;]{3,120}?)"
+                       r"(?=\s*,?\s*(?:hy sinh|hi sinh|nhập ngũ|nhap ngu|sinh năm|sinh nam|đơn vị|don vi)|[\n.;]|$)")
 
 
 def content_hash(text: str) -> str:
@@ -90,6 +93,9 @@ def rule_extract(text: str) -> dict:
     accentless_prefix = re.sub(r"\bÔng\b|\bông\b", "ong", accentless_prefix)
     # Thử mọi cụm tên tìm được, lấy cụm đầu tiên trông giống họ tên người thật
     for m in _NAME_AFTER.finditer(accentless_prefix):
+        # "Nghĩa trang liệt sĩ Trường Sơn": cụm sau "liệt sĩ" là tên nghĩa trang, không phải tên người
+        if norm(accentless_prefix[max(0, m.start() - 14):m.start()]).endswith("nghia trang"):
+            continue
         if plausible_name(m.group(1)):
             ent["name"] = m.group(1).strip()
             break

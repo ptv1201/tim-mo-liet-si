@@ -5,7 +5,7 @@ from rest_framework import serializers
 
 from matching.models import MatchPair
 
-from .models import Comment, Notification, Post, PostImage, Profile, ProviderRole
+from .models import Comment, ContactRequest, Notification, Post, PostImage, Profile, ProviderRole
 from .roles import role_of
 
 User = get_user_model()
@@ -97,6 +97,7 @@ class PostSerializer(serializers.ModelSerializer):
     images = PostImageSerializer(many=True, read_only=True)
     comment_count = serializers.IntegerField(read_only=True)
     is_owner = serializers.SerializerMethodField()
+    contact_mode = serializers.SerializerMethodField(help_text="owner | external (luật D11)")
 
     class Meta:
         model = Post
@@ -108,6 +109,10 @@ class PostSerializer(serializers.ModelSerializer):
     def get_is_owner(self, obj):
         req = self.context.get("request")
         return bool(req and req.user.is_authenticated and req.user.pk == obj.author_id)
+
+    def get_contact_mode(self, obj):
+        from .contact import post_contact_mode
+        return post_contact_mode(obj)
 
     def validate(self, data):
         kind = data.get("kind") or getattr(self.instance, "kind", None)
@@ -143,10 +148,13 @@ class MyMatchSerializer(serializers.ModelSerializer):
     my_post = serializers.SerializerMethodField()
     other = serializers.SerializerMethodField()
     my_consent = serializers.SerializerMethodField()
+    other_contact_mode = serializers.SerializerMethodField(help_text="owner | external | provider | none")
+    next_steps = serializers.SerializerMethodField()
 
     class Meta:
         model = MatchPair
-        fields = ["id", "score", "llm_reason", "notified_at", "my_post", "other", "my_consent", "contact_shared_at"]
+        fields = ["id", "score", "llm_reason", "notified_at", "my_post", "other", "my_consent", "contact_shared_at",
+                  "other_contact_mode", "next_steps"]
 
     def _sides(self, obj):
         user = self.context["request"].user
@@ -171,3 +179,39 @@ class MyMatchSerializer(serializers.ModelSerializer):
 
     def get_my_consent(self, obj):
         return self._sides(obj)[2]
+
+    def get_other_contact_mode(self, obj):
+        from .contact import post_contact_mode, record_contact_mode
+        _, other, _ = self._sides(obj)
+        return post_contact_mode(other.post) if other.post_id else record_contact_mode(other.record)
+
+    def get_next_steps(self, obj):
+        from .contact import next_steps
+        _, other, _ = self._sides(obj)
+        return [] if other.post_id else next_steps(other.record)
+
+
+class ContactRequestSerializer(serializers.ModelSerializer):
+    """Phía người dùng: KHÔNG có số điện thoại/email của bất kỳ ai."""
+    status_label = serializers.CharField(source="get_status_display", read_only=True)
+    kind_label = serializers.CharField(source="get_kind_display", read_only=True)
+    target = serializers.SerializerMethodField()
+    requester_name = serializers.SerializerMethodField()
+    direction = serializers.SerializerMethodField(help_text="sent | received")
+
+    class Meta:
+        model = ContactRequest
+        fields = ["id", "kind", "kind_label", "status", "status_label", "message", "relation", "target",
+                  "requester_name", "direction", "created_at", "owner_responded_at", "handled_at", "mod_note"]
+
+    def get_target(self, obj):
+        if obj.post_id:
+            return {"type": "post", "id": obj.post_id, "title": obj.post.title}
+        return {"type": "record", "id": obj.record_id, "title": obj.record.full_name, "source": obj.record.source}
+
+    def get_requester_name(self, obj):
+        return getattr(getattr(obj.requester, "profile", None), "display_name", "Ẩn danh")
+
+    def get_direction(self, obj):
+        req = self.context.get("request")
+        return "sent" if req and obj.requester_id == req.user.pk else "received"

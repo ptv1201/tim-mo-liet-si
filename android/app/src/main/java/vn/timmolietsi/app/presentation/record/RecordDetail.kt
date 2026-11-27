@@ -131,6 +131,16 @@ fun RecordDetailScreen(id: Long, back: () -> Unit) {
                     }
                 }
             }
+            if (!s.canModerate) {
+                val target = vn.timmolietsi.app.domain.model.ContactTarget(
+                    vn.timmolietsi.app.domain.model.ContactTargetType.RECORD, r.id, r.fullName)
+                if (r.contactMode == "provider") {
+                    vn.timmolietsi.app.presentation.contact.ContactButton(target)
+                } else {
+                    vn.timmolietsi.app.presentation.contact.NextStepsCard(r.nextSteps)
+                    vn.timmolietsi.app.presentation.contact.ContactButton(target, verify = true)
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (r.sourceUrl.isNotBlank()) OutlinedButton(onClick = { uri.openUri(r.sourceUrl) }) { Text("Mở trang gốc") }
                 TextButton(onClick = { vm.onAction(RecordAction.ToggleOriginal) }) {

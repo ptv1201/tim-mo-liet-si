@@ -39,6 +39,19 @@ def norm_name(name: str) -> str:
     return n
 
 
+# Mộ không rõ tên: "Lạc danh", "Khuyết danh", "Mộ LS chưa x.định tên", "Mộ tưởng niệm"… (luật M05)
+_NAMELESS_NORM = re.compile(
+    r"\b(lac danh|khuyet danh|tuong niem)\b|\b(chua|khong) (ro|biet|nho|xac dinh|x dinh)\b"
+    # "02 đ/c không nhớ tên", "3 liệt sĩ…": bắt đầu bằng số lượng người
+    r"|^\d+\s+(d c|dong chi|liet si|ls|nguoi)\b")
+# "vô danh"/"ẩn danh" chỉ nhận khi có dấu, để không loại nhầm người tên thật "Võ Danh", "An Danh"
+_NAMELESS_ACCENT = re.compile(r"(?i)\b(vô|ẩn) danh\b")
+
+
+def is_nameless(name: str) -> bool:
+    return bool(_NAMELESS_NORM.search(norm(name)) or _NAMELESS_ACCENT.search(name or ""))
+
+
 def given_name(normalized_name: str) -> str:
     """Tên (từ cuối) của họ tên đã chuẩn hóa, dùng làm khóa chỉ mục."""
     parts = normalized_name.split()
@@ -103,7 +116,19 @@ _UNIT_PATTERNS = [
     (re.compile(r"\b(?:dai doan)\s*(\d+[a-z]?)\b"), "dd"),
     (re.compile(r"\b(?:quan doan|qd)\s*(\d+[a-z]?)\b"), "qd"),  # "qđ4" -> "qd4"
     (re.compile(r"\b(?:c|dai doi)\s*(\d+[a-z]?)\b"), "c"),
+    (re.compile(r"\b(?:quan khu|qk)\s*(\d+)\b"), "qk"),
+    (re.compile(r"\b(?:binh tram|bt)\s*(\d+)\b"), "bt"),
+    # "Đoàn 559" (bộ đội Trường Sơn), "Đoàn 125"… nhưng không phải trung/sư/tiểu/lữ/đại/quân đoàn
+    (re.compile(r"(?<!trung )(?<!su )(?<!tieu )(?<!lu )(?<!dai )(?<!quan )\bdoan\s*(\d{2,4})\b"), "doan"),
 ]
+# Lực lượng địa phương: "Huyện đội Vĩnh Linh", "Xã đội Tân Hương", "Tỉnh đội Quảng Trị" -> "hd:vinh linh"…
+_LOCAL_UNIT = re.compile(r"\b(huyen doi|xa doi|tinh doi)\s+((?:[a-z]+\s?){1,3})")
+_LOCAL_PREFIX = {"huyen doi": "hd", "xa doi": "xd", "tinh doi": "td"}
+# Hòm thư / quân bưu (mật danh đơn vị thay tên thật, hay có trên thư từ, giấy báo tử):
+# "HT 810 860 A10 S21 Y27 C41", "Hòm thư: 31440.XB", "KHQS 540676". Mỗi số hòm thư -> "ht810";
+# cả chuỗi -> "htx:810-860-a10-s21-y27-c41" (trùng nguyên chuỗi là bằng chứng rất mạnh).
+# KHÔNG tự đổi số hòm thư ra tên sư đoàn: chưa có bảng tra đã xác minh nguồn.
+_HOM_THU = re.compile(r"\b(?:hom thu|ht|khqs|quan buu|qb)(?:\s+lien lac)?\s*((?:[a-z]{0,2}\d{2,10}[a-z]{0,2}\b\s*){1,8})")
 
 
 def unit_codes(text: str) -> set[str]:
@@ -113,7 +138,25 @@ def unit_codes(text: str) -> set[str]:
     for pattern, prefix in _UNIT_PATTERNS:
         for m in pattern.finditer(n):
             codes.add(prefix + m.group(1))
+    for m in _LOCAL_UNIT.finditer(n):
+        codes.add(f"{_LOCAL_PREFIX[m.group(1)]}:{m.group(2).strip()}")
+    for m in _HOM_THU.finditer(n):
+        tokens = m.group(1).split()
+        for t in tokens:
+            digits = re.sub(r"\D", "", t)
+            if re.fullmatch(r"\d{3,10}[a-z]{0,2}", t):
+                codes.add("ht" + digits)
+        if len(tokens) >= 2:
+            codes.add("htx:" + "-".join(tokens))
+    # Cả ô chỉ ghi một con số ("559"): trong dữ liệu mộ gần như luôn là Đoàn 559
+    if not codes and re.fullmatch(r"\d{3}", n):
+        codes.add("doan" + n)
     return codes
+
+
+def unit_level(code: str) -> str:
+    """Cấp của mã đơn vị: "e24" -> "e", "hd:vinh linh" -> "hd"."""
+    return code.split(":")[0] if ":" in code else re.sub(r"\d.*$", "", code)
 
 
 _YEAR = re.compile(r"\b(18[89]\d|19\d\d|20[0-2]\d)\b")

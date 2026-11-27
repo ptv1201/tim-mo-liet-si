@@ -120,7 +120,11 @@ fun JSONObject.toRecord() = MartyrRecord(
     verificationLabel = str("verification_label"), verificationNote = str("verification_note"), collectedAt = str("collected_at").take(10),
     original = optJSONObject("original").toStringMap(),
     providerPhone = str("provider_phone"), providerAddress = str("provider_address"),
+    contactMode = str("contact_mode").ifBlank { "none" }, nextSteps = optJSONArray("next_steps").strList(),
 )
+
+internal fun JSONArray?.strList(): List<String> =
+    if (this == null) emptyList() else (0 until length()).map { optString(it) }.filter { it.isNotBlank() }
 
 fun JSONObject.toSearchPage(): SearchPage = SearchPage(
     items = optJSONArray("results").mapObjects { r ->
@@ -142,6 +146,7 @@ fun JSONObject.toNotification(): AppNotification {
     return AppNotification(
         getLong("id"), str("kind"), str("title"), str("body"), optBoolean("is_read"),
         d.longOrNull("post_id"), d.longOrNull("match_id"), d.optBoolean("review"), date(str("created_at")),
+        d.longOrNull("contact_request_id"),
     )
 }
 
@@ -154,6 +159,7 @@ fun JSONObject.toMyMatch(): MyMatch {
         otherGrave = other.str("grave_location"), otherSource = other.str("source"),
         otherPostId = if (other.str("type") == "post") other.longOrNull("id") else null,
         myConsent = optBoolean("my_consent"), contactShared = !isNull("contact_shared_at"),
+        otherContactMode = str("other_contact_mode").ifBlank { "owner" }, nextSteps = optJSONArray("next_steps").strList(),
     )
 }
 

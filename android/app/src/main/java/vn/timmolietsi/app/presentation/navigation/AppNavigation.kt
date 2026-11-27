@@ -15,6 +15,7 @@ import androidx.navigation.navArgument
 import vn.timmolietsi.app.TimMoApp
 import vn.timmolietsi.app.presentation.admin.AdminUsersScreen
 import vn.timmolietsi.app.presentation.auth.AuthScreen
+import vn.timmolietsi.app.presentation.contact.ContactRequestsScreen
 import vn.timmolietsi.app.presentation.common.LocalImageLoader
 import vn.timmolietsi.app.presentation.moderation.MatchReviewScreen
 import vn.timmolietsi.app.presentation.moderation.ModerationScreen
@@ -22,6 +23,7 @@ import vn.timmolietsi.app.presentation.notifications.MyMatchesScreen
 import vn.timmolietsi.app.presentation.notifications.NotificationsScreen
 import vn.timmolietsi.app.presentation.post.EditPostScreen
 import vn.timmolietsi.app.presentation.post.PostDetailScreen
+import vn.timmolietsi.app.presentation.post.QuickPostScreen
 import vn.timmolietsi.app.presentation.profile.ProfileScreen
 import vn.timmolietsi.app.presentation.record.RecordDetailScreen
 import vn.timmolietsi.app.presentation.search.SearchScreen
@@ -37,6 +39,8 @@ object Routes {
     const val MODERATION = "moderation"
     const val MATCH_REVIEW = "moderation/match/{id}"
     const val ADMIN_USERS = "admin/users"
+    const val QUICK = "quick"
+    const val CONTACTS = "contacts"
     fun post(id: Long) = "post/$id"
     fun record(id: Long) = "record/$id"
     fun edit(id: Long?) = "edit/${id ?: 0}"
@@ -59,7 +63,7 @@ fun AppNavigation() {
             composable(Routes.HOME) {
                 SearchScreen(
                     openPost = { nav.navigate(Routes.post(it)) }, openRecord = { nav.navigate(Routes.record(it)) },
-                    createPost = { nav.navigate(Routes.edit(null)) }, openNotifications = { nav.navigate(Routes.NOTIFICATIONS) },
+                    createPost = { nav.navigate(Routes.QUICK) }, openNotifications = { nav.navigate(Routes.NOTIFICATIONS) },
                     openModeration = { nav.navigate(Routes.MODERATION) }, openProfile = { nav.navigate(Routes.PROFILE) },
                     onSessionExpired = logout,
                 )
@@ -71,15 +75,26 @@ fun AppNavigation() {
             composable(Routes.RECORD, idArg) { RecordDetailScreen(it.arguments!!.getLong("id"), back = { nav.popBackStack() }) }
             composable(Routes.EDIT, idArg) {
                 val id = it.arguments!!.getLong("id").takeIf { v -> v > 0 }
-                EditPostScreen(id, back = { nav.popBackStack() }) { saved ->
+                EditPostScreen(id, back = { nav.popBackStack() }, openQuick = { nav.navigate(Routes.QUICK) }) { saved ->
                     nav.popBackStack()
                     if (id == null) nav.navigate(Routes.post(saved))
                 }
+            }
+            composable(Routes.QUICK) {
+                QuickPostScreen(back = { nav.popBackStack() }, openFullForm = { nav.navigate(Routes.edit(null)) }) { saved ->
+                    nav.popBackStack(Routes.HOME, inclusive = false)
+                    nav.navigate(Routes.post(saved))
+                }
+            }
+            composable(Routes.CONTACTS) {
+                ContactRequestsScreen(back = { nav.popBackStack() }, openPost = { nav.navigate(Routes.post(it)) },
+                    openRecord = { nav.navigate(Routes.record(it)) })
             }
             composable(Routes.NOTIFICATIONS) {
                 NotificationsScreen(
                     back = { nav.popBackStack() }, openPost = { nav.navigate(Routes.post(it)) },
                     openMatches = { nav.navigate(Routes.MY_MATCHES) }, openModeration = { nav.navigate(Routes.MODERATION) },
+                    openContacts = { nav.navigate(Routes.CONTACTS) },
                 )
             }
             composable(Routes.MY_MATCHES) { MyMatchesScreen(back = { nav.popBackStack() }, openPost = { nav.navigate(Routes.post(it)) }) }

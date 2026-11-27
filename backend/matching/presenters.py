@@ -1,7 +1,8 @@
 """Dựng dữ liệu so sánh hai bên của một cặp khớp, dùng chung cho trang quản trị web và API app."""
 from .models import MatchItem, MatchPair
 from .places import province_name
-from .scoring import WEIGHTS
+from .rules import explain
+from .scoring import WEIGHTS, Profile, score
 
 FIELD_LABELS = {
     "name": "Họ tên", "birth_year": "Năm sinh", "death_year": "Năm hy sinh", "province": "Tỉnh",
@@ -87,3 +88,17 @@ def pair_kind(pair: MatchPair) -> str:
     if MatchItem.Kind.SEEKING in kinds and len(kinds) > 1:
         return "seeking_found"  # bài tìm mộ có thể khớp thông tin mộ
     return "related"
+
+
+def pair_rules(pair: MatchPair) -> list[dict]:
+    """Các luật đã quyết định điểm của cặp, kèm nguyên nhân và căn cứ (xem matching/rules.py).
+
+    Cặp chấm trước khi có danh mục luật không lưu mã luật: tính lại từ hồ sơ hiện tại của hai bên.
+    """
+    ids = pair.score_breakdown.get("rules")
+    if ids is None:
+        _, bd = score(Profile.from_item(pair.item_a), Profile.from_item(pair.item_b))
+        ids = bd.get("rules", [])
+    if pair.item_a.kind == pair.item_b.kind == MatchItem.Kind.RECORD:
+        ids = [*ids, "M22"]
+    return explain([*ids, "M21"])

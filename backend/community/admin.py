@@ -2,7 +2,7 @@ from django.contrib import admin
 
 from matching.services import log_action
 
-from .models import Comment, Notification, Post, PostImage, Profile, Report
+from .models import Comment, ContactRequest, Notification, Post, PostImage, Profile, Report
 
 
 @admin.register(Profile)
@@ -93,3 +93,22 @@ class ReportAdmin(admin.ModelAdmin):
 class NotificationAdmin(admin.ModelAdmin):
     list_display = ["id", "user", "kind", "title", "pushed", "read_at", "created_at"]
     list_filter = ["kind", "pushed"]
+
+
+@admin.register(ContactRequest)
+class ContactRequestAdmin(admin.ModelAdmin):
+    """Yêu cầu liên hệ từ kết quả tìm kiếm: người kiểm duyệt xem liên hệ hai bên rồi bấm chuyển/đóng."""
+    list_display = ["id", "status", "requester", "post", "record", "message", "created_at"]
+    list_filter = ["status"]
+    readonly_fields = ["requester", "post", "record", "message", "requester_contact", "relation",
+                       "owner_responded_at", "handled_by", "handled_at", "created_at"]
+    actions = ["forward"]
+
+    @admin.action(description="Đánh dấu đã chuyển liên hệ")
+    def forward(self, request, qs):
+        from .contact import ContactError, mod_act
+        for req in qs:
+            try:
+                mod_act(req, request.user, "forwarded")
+            except ContactError as e:
+                self.message_user(request, f"#{req.pk}: {e}")

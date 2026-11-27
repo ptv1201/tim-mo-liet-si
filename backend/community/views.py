@@ -7,18 +7,20 @@ from rest_framework.authtoken.models import Token
 from rest_framework.decorators import action, api_view, permission_classes, throttle_classes
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
-from rest_framework.throttling import AnonRateThrottle
+from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
 
 from matching.models import MatchPair
 from matching.places import PROVINCES
 from matching.services import ModerationError, give_consent
 
-from .models import Block, Comment, Notification, Post, PostImage, Profile, ProviderRole, Report, ReviewStatus
+from .models import (
+    Block, Comment, ContactRequest, Notification, Post, PostImage, Profile, ProviderRole, Report, ReviewStatus,
+)
 from .roles import is_moderator
 from .search import apply_filters, apply_text_query
 from .notify import notify, notify_moderators_new_post
 from .serializers import (
-    CommentSerializer, LoginSerializer, MeSerializer, MyMatchSerializer, NotificationSerializer,
+    CommentSerializer, ContactRequestSerializer, LoginSerializer, MeSerializer, MyMatchSerializer, NotificationSerializer,
     PostImageSerializer, PostSerializer, RegisterSerializer,
 )
 
@@ -174,6 +176,42 @@ class PostViewSet(viewsets.ModelViewSet):
         s.save(post=post)
         return Response(s.data, status=status.HTTP_201_CREATED)
 
+    @action(detail=False, methods=["post"], permission_classes=[permissions.IsAuthenticated])
+    def parse(self, request):
+        """Đăng bài một ô: {"text": "...", "kind": tùy chọn} -> các trường máy hiểu được (CHƯA lưu)."""
+        from .quick_post import parse
+        text = (request.data.get("text") or "").strip()
+        if len(text) < 20:
+            return Response({"text": "Hãy kể ít nhất vài câu (họ tên, quê, năm hy sinh…)."},
+                            status=status.HTTP_400_BAD_REQUEST)
+        return Response(parse(text, request.data.get("kind")))
+
+    @action(detail=False, methods=["post"], permission_classes=[permissions.IsAuthenticated])
+    def quick(self, request):
+        """Đăng bài một ô: {"text", "kind"?, "contact_info"?, "poster_role"?, "fields"?}.
+
+        "fields" (tùy chọn) là các trường người đăng đã sửa lại sau khi xem kết quả /parse/; không gửi thì
+        dùng nguyên kết quả máy trích. Bài đi qua cùng serializer và cùng luật kiểm duyệt với form đầy đủ.
+        """
+        from .quick_post import parse
+        text = (request.data.get("text") or "").strip()
+        if len(text) < 20:
+            return Response({"text": "Hãy kể ít nhất vài câu (họ tên, quê, năm hy sinh…)."},
+                            status=status.HTTP_400_BAD_REQUEST)
+        data = parse(text, request.data.get("kind"))["fields"]
+        edited = request.data.get("fields") or {}
+        if isinstance(edited, dict):
+            data.update({k: v for k, v in edited.items() if k in data and k != "body"})
+        data = {k: v for k, v in data.items() if v not in (None, "")}
+        data["body"] = text
+        data["contact_info"] = (request.data.get("contact_info") or "")[:200]
+        if request.data.get("poster_role"):
+            data["poster_role"] = request.data["poster_role"]
+        s = self.get_serializer(data=data)
+        s.is_valid(raise_exception=True)
+        self.perform_create(s)
+        return Response(s.data, status=status.HTTP_201_CREATED)
+
     @action(detail=True, methods=["post"], permission_classes=[permissions.IsAuthenticated])
     def report(self, request, pk=None):
         post = self.get_object()
@@ -256,6 +294,61 @@ class MyMatchViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
         return Response(self.get_serializer(pair).data)
 
 
+# --- Yêu cầu liên hệ từ kết quả tìm kiếm -------------------------------------
+class ContactThrottle(UserRateThrottle):
+    scope = "contact"
+
+
+class ContactRequestViewSet(mixins.ListModelMixin, mixins.CreateModelMixin, viewsets.GenericViewSet):
+    """GET ?box=sent|received; POST {post_id | record_id, message, my_contact?, relation?};
+    POST {id}/respond/ {"accept": true|false} (người đăng bài trả lời)."""
+    serializer_class = ContactRequestSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_throttles(self):
+        return [ContactThrottle()] if self.action == "create" else super().get_throttles()
+
+    def get_queryset(self):
+        u = self.request.user
+        qs = ContactRequest.objects.select_related("post", "record", "requester__profile")
+        box = self.request.query_params.get("box")
+        if box == "sent":
+            return qs.filter(requester=u)
+        if box == "received":
+            return qs.filter(post__author=u)
+        return qs.filter(Q(requester=u) | Q(post__author=u))
+
+    def create(self, request, *args, **kwargs):
+        from matching.models import MartyrRecord
+        from .contact import ContactError, create_request
+        d = request.data
+        post = record = None
+        try:
+            if d.get("post_id"):
+                post = get_object_or_404(Post, pk=int(d["post_id"]))
+            if d.get("record_id"):
+                record = get_object_or_404(MartyrRecord, pk=int(d["record_id"]))
+            req = create_request(request.user, post=post, record=record, message=d.get("message", ""),
+                                 my_contact=d.get("my_contact", ""), relation=d.get("relation", "relative"),
+                                 kind=d.get("kind", "contact"))
+        except (ValueError, TypeError):
+            return Response({"detail": "Mã bài/bản ghi không hợp lệ."}, status=status.HTTP_400_BAD_REQUEST)
+        except ContactError as e:
+            return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(self.get_serializer(req).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"])
+    def respond(self, request, pk=None):
+        from .contact import ContactError, owner_respond
+        req = self.get_object()
+        accept = str(request.data.get("accept", "")).lower() in ("1", "true", "yes")
+        try:
+            owner_respond(req, request.user, accept)
+        except ContactError as e:
+            return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(self.get_serializer(req).data)
+
+
 @api_view(["GET"])
 @permission_classes([permissions.AllowAny])
 def provinces(request):
@@ -267,6 +360,14 @@ def provinces(request):
 def roles(request):
     """Danh sách vai trò người cung cấp thông tin, để app hiển thị lựa chọn."""
     return Response([{"code": c, "name": n} for c, n in ProviderRole.choices])
+
+
+@api_view(["GET"])
+@permission_classes([permissions.AllowAny])
+def rules(request):
+    """Danh mục luật so khớp và quy tắc duyệt, mỗi luật kèm nguyên nhân và căn cứ."""
+    from matching.rules import catalog
+    return Response(catalog())
 
 
 @api_view(["GET"])

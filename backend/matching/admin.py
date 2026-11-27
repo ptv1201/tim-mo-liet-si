@@ -4,7 +4,7 @@ from django.urls import path, reverse
 from django.utils.html import format_html
 
 from .models import AuditLog, Case, CaseMember, Extraction, JobState, MartyrRecord, MatchItem, MatchPair
-from .presenters import compare_rows, pair_kind, side
+from .presenters import compare_rows, pair_kind, pair_rules, side
 from .services import ModerationError, approve, mark_contact_shared, reject, send_notification
 
 
@@ -111,7 +111,7 @@ class MatchPairAdmin(admin.ModelAdmin):
                     reject(pair, request.user, note)
                     messages.success(request, "Đã từ chối. Cặp này sẽ không được đề xuất lại.")
                 elif act == "contact_shared":
-                    mark_contact_shared(pair, request.user)
+                    mark_contact_shared(pair, request.user, provider_consent=bool(request.POST.get("provider_consent")))
                     messages.success(request, "Đã ghi nhận chuyển liên hệ.")
             except ModerationError as e:
                 messages.error(request, str(e))
@@ -137,12 +137,17 @@ class MatchPairAdmin(admin.ModelAdmin):
                     prof = getattr(u, "profile", None)
                     contacts.append({"name": getattr(prof, "display_name", u.username), "email": u.email,
                                      "phone": getattr(prof, "phone", ""), "consent": consent})
+                elif it.record_id:
+                    r = it.record
+                    contacts.append({"name": f"Người cung cấp: {r.provider_name or r.source}", "email": "",
+                                     "phone": r.provider_phone or "(không có – chỉ có thông tin mộ)",
+                                     "consent": None, "record": True})
         ctx = {
             **self.admin_site.each_context(request), "title": f"Duyệt cặp khớp #{pair.pk}", "pair": pair,
             "a": a, "b": b, "rows": rows, "opts": self.model._meta, "contacts": contacts,
             "history": AuditLog.objects.filter(target_type="matchpair", target_id=pair.pk).select_related("actor"),
             "pending_count": MatchPair.objects.filter(status=MatchPair.Status.PENDING).count(),
-            "pair_kind": pair_kind(pair),
+            "pair_kind": pair_kind(pair), "rules": pair_rules(pair),
         }
         return render(request, "admin/matching/review.html", ctx)
 

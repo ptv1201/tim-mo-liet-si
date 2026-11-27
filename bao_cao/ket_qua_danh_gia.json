@@ -1,0 +1,829 @@
+{
+ "threshold": 60.0,
+ "gold": {
+  "summary": {
+   "threshold": 60.0,
+   "tp": 17,
+   "fp": 0,
+   "fn": 0,
+   "tn": 17,
+   "precision": 1.0,
+   "recall": 1.0,
+   "f1": 1.0
+  },
+  "sweep": [
+   {
+    "threshold": 30,
+    "tp": 17,
+    "fp": 17,
+    "fn": 0,
+    "tn": 0,
+    "precision": 0.5,
+    "recall": 1.0,
+    "f1": 0.667
+   },
+   {
+    "threshold": 35,
+    "tp": 17,
+    "fp": 16,
+    "fn": 0,
+    "tn": 1,
+    "precision": 0.515,
+    "recall": 1.0,
+    "f1": 0.68
+   },
+   {
+    "threshold": 40,
+    "tp": 17,
+    "fp": 16,
+    "fn": 0,
+    "tn": 1,
+    "precision": 0.515,
+    "recall": 1.0,
+    "f1": 0.68
+   },
+   {
+    "threshold": 45,
+    "tp": 17,
+    "fp": 8,
+    "fn": 0,
+    "tn": 9,
+    "precision": 0.68,
+    "recall": 1.0,
+    "f1": 0.81
+   },
+   {
+    "threshold": 50,
+    "tp": 17,
+    "fp": 7,
+    "fn": 0,
+    "tn": 10,
+    "precision": 0.708,
+    "recall": 1.0,
+    "f1": 0.829
+   },
+   {
+    "threshold": 55,
+    "tp": 17,
+    "fp": 7,
+    "fn": 0,
+    "tn": 10,
+    "precision": 0.708,
+    "recall": 1.0,
+    "f1": 0.829
+   },
+   {
+    "threshold": 60,
+    "tp": 17,
+    "fp": 0,
+    "fn": 0,
+    "tn": 17,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0
+   },
+   {
+    "threshold": 65,
+    "tp": 17,
+    "fp": 0,
+    "fn": 0,
+    "tn": 17,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0
+   },
+   {
+    "threshold": 70,
+    "tp": 17,
+    "fp": 0,
+    "fn": 0,
+    "tn": 17,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0
+   },
+   {
+    "threshold": 75,
+    "tp": 17,
+    "fp": 0,
+    "fn": 0,
+    "tn": 17,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0
+   },
+   {
+    "threshold": 80,
+    "tp": 17,
+    "fp": 0,
+    "fn": 0,
+    "tn": 17,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0
+   },
+   {
+    "threshold": 85,
+    "tp": 17,
+    "fp": 0,
+    "fn": 0,
+    "tn": 17,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0
+   },
+   {
+    "threshold": 90,
+    "tp": 16,
+    "fp": 0,
+    "fn": 1,
+    "tn": 17,
+    "precision": 1.0,
+    "recall": 0.941,
+    "f1": 0.97
+   }
+  ],
+  "details": [
+   {
+    "case": "Khớp đủ thông tin",
+    "same": true,
+    "score": 100.0,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M08",
+     "M13"
+    ]
+   },
+   {
+    "case": "Thiếu tên đệm trên bia",
+    "same": true,
+    "score": 93.0,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M03",
+     "M08"
+    ]
+   },
+   {
+    "case": "Năm sinh lệch 1 (khai tăng tuổi)",
+    "same": true,
+    "score": 98.9,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M08",
+     "M06",
+     "M13"
+    ]
+   },
+   {
+    "case": "Quê ghi tên tỉnh hợp nhất Hà Nam Ninh",
+    "same": true,
+    "score": 100.0,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M08",
+     "M10:ha nam ninh"
+    ]
+   },
+   {
+    "case": "Quê ghi Nghệ Tĩnh",
+    "same": true,
+    "score": 100.0,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M08",
+     "M10:nghe tinh"
+    ]
+   },
+   {
+    "case": "Hà Tây và Hà Nội",
+    "same": true,
+    "score": 100.0,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M08"
+    ]
+   },
+   {
+    "case": "Chữ viết tắt đơn vị và tiền tố Liệt sĩ",
+    "same": true,
+    "score": 100.0,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M08",
+     "M10:vinh phu",
+     "M13"
+    ]
+   },
+   {
+    "case": "Gõ không dấu",
+    "same": true,
+    "score": 100.0,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M08"
+    ]
+   },
+   {
+    "case": "Năm hy sinh lệch 1 (ngày báo tử)",
+    "same": true,
+    "score": 96.2,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M08",
+     "M26",
+     "M14"
+    ]
+   },
+   {
+    "case": "Có tên cha mẹ trùng",
+    "same": true,
+    "score": 85.0,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M08",
+     "M09"
+    ]
+   },
+   {
+    "case": "Tên + quê + nghĩa trang, không có năm",
+    "same": true,
+    "score": 96.7,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M08",
+     "M14"
+    ]
+   },
+   {
+    "case": "Bia mộ ghi tắt họ đệm, quê huyện trùng",
+    "same": true,
+    "score": 93.4,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M03",
+     "M08"
+    ]
+   },
+   {
+    "case": "Khác tên chính một chữ cái: An / Anh",
+    "same": false,
+    "score": 40.0,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M01",
+     "M08",
+     "M17"
+    ]
+   },
+   {
+    "case": "Khác họ cùng tên đệm, tên",
+    "same": false,
+    "score": 40.0,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M02",
+     "M08",
+     "M17"
+    ]
+   },
+   {
+    "case": "Cùng tỉnh mới nhưng khác tỉnh cũ: Thái Bình / Hưng Yên",
+    "same": false,
+    "score": 55.0,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M08",
+     "M09",
+     "M24"
+    ]
+   },
+   {
+    "case": "Cùng tỉnh mới nhưng khác tỉnh cũ: Hà Nam / Nam Định",
+    "same": false,
+    "score": 55.0,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M08",
+     "M09",
+     "M24"
+    ]
+   },
+   {
+    "case": "Tên phổ biến, chỉ trùng tên",
+    "same": false,
+    "score": 45.0,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M18"
+    ]
+   },
+   {
+    "case": "Tên phổ biến + một mốc năm",
+    "same": false,
+    "score": 55.0,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M19"
+    ]
+   },
+   {
+    "case": "Năm sinh lệch nhiều",
+    "same": false,
+    "score": 41.2,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M08",
+     "M24",
+     "M20"
+    ]
+   },
+   {
+    "case": "Khác tỉnh hoàn toàn",
+    "same": false,
+    "score": 41.2,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M08",
+     "M24",
+     "M20"
+    ]
+   },
+   {
+    "case": "Khác huyện cùng tỉnh, khác đơn vị",
+    "same": false,
+    "score": 55.0,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M08",
+     "M13",
+     "M24"
+    ]
+   },
+   {
+    "case": "Khác tên đệm, cùng tên + năm",
+    "same": false,
+    "score": 30.0,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M25",
+     "M08",
+     "M17",
+     "M20"
+    ]
+   },
+   {
+    "case": "Hồ / Thơ (tên gần giống sau bỏ dấu)",
+    "same": false,
+    "score": 40.0,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M01",
+     "M08",
+     "M17"
+    ]
+   },
+   {
+    "case": "Cùng tên, khác đơn vị, khác nghĩa trang",
+    "same": false,
+    "score": 55.0,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M13",
+     "M14",
+     "M19"
+    ]
+   },
+   {
+    "case": "Khác tên đệm: Văn / Đình (cùng họ, tên, năm, quê)",
+    "same": false,
+    "score": 40.0,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M03",
+     "M25",
+     "M08",
+     "M17"
+    ]
+   },
+   {
+    "case": "Khác tên đệm: Văn / Thị",
+    "same": false,
+    "score": 40.0,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M03",
+     "M25",
+     "M08",
+     "M13",
+     "M17"
+    ]
+   },
+   {
+    "case": "Khác tên đệm: Hữu / Xuân, cùng đơn vị",
+    "same": false,
+    "score": 40.0,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M03",
+     "M25",
+     "M08",
+     "M17"
+    ]
+   },
+   {
+    "case": "Tên đệm hai chữ, một bên ghi tắt (Văn Hữu / Hữu)",
+    "same": true,
+    "score": 94.2,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M08"
+    ]
+   },
+   {
+    "case": "Khai tăng tuổi 3 năm để nhập ngũ",
+    "same": true,
+    "score": 95.6,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M08",
+     "M06",
+     "M13"
+    ]
+   },
+   {
+    "case": "Đoàn 559 ghi đủ và ghi mỗi số",
+    "same": true,
+    "score": 100.0,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M13",
+     "M14"
+    ]
+   },
+   {
+    "case": "Cùng huyện đội",
+    "same": true,
+    "score": 100.0,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M13"
+    ]
+   },
+   {
+    "case": "Năm hy sinh lệch 4 năm",
+    "same": false,
+    "score": 55.0,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M08",
+     "M26",
+     "M24"
+    ]
+   },
+   {
+    "case": "Cùng cấp trung đoàn, khác số hiệu",
+    "same": false,
+    "score": 55.0,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M08",
+     "M13",
+     "M24"
+    ]
+   },
+   {
+    "case": "Trung đoàn và sư đoàn (khác cấp) không mâu thuẫn",
+    "same": true,
+    "score": 100.0,
+    "correct": true,
+    "rules": [
+     "M15",
+     "M16",
+     "M08",
+     "M13"
+    ]
+   }
+  ]
+ },
+ "real_data": {
+  "queries": 300,
+  "seed": 42,
+  "recall": 0.947,
+  "top1": 0.66,
+  "false_pairs_over_threshold_per_query": 1.4,
+  "false_pairs_middle_name_differs": 0,
+  "avg_candidates": 720.8,
+  "seconds_per_query": 0.187,
+  "recall_by_noise": {
+   "bỏ tên đệm": {
+    "n": 75,
+    "recall": 0.893
+   },
+   "chỉ nhớ huyện/tỉnh": {
+    "n": 258,
+    "recall": 0.996
+   },
+   "gõ không dấu": {
+    "n": 65,
+    "recall": 0.954
+   },
+   "khai tăng tuổi 1–3 năm": {
+    "n": 21,
+    "recall": 0.857
+   },
+   "không nhớ quê": {
+    "n": 42,
+    "recall": 0.643
+   },
+   "năm hy sinh lệch 1": {
+    "n": 40,
+    "recall": 0.925
+   },
+   "năm sinh lệch 1": {
+    "n": 20,
+    "recall": 1.0
+   },
+   "ít nhiễu": {
+    "n": 108,
+    "recall": 1.0
+   }
+  },
+  "misses_sample": [
+   {
+    "record": "Nguyễn Văn Quật",
+    "query": {
+     "name": "Nguyễn Quật",
+     "death_year": 1971
+    },
+    "noise": [
+     "bỏ tên đệm",
+     "không nhớ quê"
+    ],
+    "score": 55.0,
+    "in_candidates": true
+   },
+   {
+    "record": "Trần Văn Khoa",
+    "query": {
+     "name": "Trần Văn Khoa",
+     "death_year": 1978
+    },
+    "noise": [
+     "không nhớ quê"
+    ],
+    "score": 55.0,
+    "in_candidates": true
+   },
+   {
+    "record": "Nguyễn Văn Kỉnh",
+    "query": {
+     "name": "Nguyễn Kỉnh",
+     "death_year": 1947
+    },
+    "noise": [
+     "bỏ tên đệm",
+     "không nhớ quê"
+    ],
+    "score": 55.0,
+    "in_candidates": true
+   },
+   {
+    "record": "Đống Xuân Cống",
+    "query": {
+     "name": "Đống Cống",
+     "death_year": 1979
+    },
+    "noise": [
+     "bỏ tên đệm",
+     "không nhớ quê"
+    ],
+    "score": 55.0,
+    "in_candidates": true
+   },
+   {
+    "record": "Nguyễn Lương Mai",
+    "query": {
+     "name": "Nguyễn Mai",
+     "death_year": 1947
+    },
+    "noise": [
+     "bỏ tên đệm",
+     "không nhớ quê"
+    ],
+    "score": 55.0,
+    "in_candidates": true
+   },
+   {
+    "record": "Lê Trường Đông",
+    "query": {
+     "name": "Lê Trường Đông",
+     "death_year": 1977
+    },
+    "noise": [
+     "không nhớ quê"
+    ],
+    "score": 55.0,
+    "in_candidates": true
+   },
+   {
+    "record": "Nguyễn Văn Nhuận",
+    "query": {
+     "name": "Nguyen Van Nhuan",
+     "death_year": 1969,
+     "birth_year": 1951
+    },
+    "noise": [
+     "gõ không dấu",
+     "khai tăng tuổi 1–3 năm",
+     "không nhớ quê"
+    ],
+    "score": 55.0,
+    "in_candidates": true
+   },
+   {
+    "record": "Đinh Tiền Bường",
+    "query": {
+     "name": "Dinh Tien Buong",
+     "death_year": 1972,
+     "birth_year": 1956
+    },
+    "noise": [
+     "gõ không dấu",
+     "khai tăng tuổi 1–3 năm",
+     "không nhớ quê"
+    ],
+    "score": 55.0,
+    "in_candidates": true
+   },
+   {
+    "record": "Đỗ Trọng Dư",
+    "query": {
+     "name": "Do Du",
+     "death_year": 1978
+    },
+    "noise": [
+     "bỏ tên đệm",
+     "gõ không dấu",
+     "không nhớ quê"
+    ],
+    "score": 55.0,
+    "in_candidates": true
+   },
+   {
+    "record": "Tống Văn Đồng",
+    "query": {
+     "name": "Tống Văn Đồng",
+     "death_year": 1971
+    },
+    "noise": [
+     "năm hy sinh lệch 1",
+     "không nhớ quê"
+    ],
+    "score": 55.0,
+    "in_candidates": true
+   },
+   {
+    "record": "Chu Văn San",
+    "query": {
+     "name": "Chu San",
+     "death_year": 1970,
+     "birth_year": 1947,
+     "hometown": "Mân Đức - Tân Lạc - Hòa Bình",
+     "cemetery": "Nghĩa trang liệt sĩ Quốc gia Trường Sơn - tỉnh Quảng Trị"
+    },
+    "noise": [
+     "bỏ tên đệm",
+     "chỉ nhớ huyện/tỉnh"
+    ],
+    "score": 40.0,
+    "in_candidates": true
+   },
+   {
+    "record": "Huỳnh Văn Năm",
+    "query": {
+     "name": "Huỳnh Năm",
+     "death_year": 1970,
+     "birth_year": 1947
+    },
+    "noise": [
+     "bỏ tên đệm",
+     "khai tăng tuổi 1–3 năm",
+     "không nhớ quê"
+    ],
+    "score": 55.0,
+    "in_candidates": true
+   },
+   {
+    "record": "Tống Văn Định",
+    "query": {
+     "name": "Tống Văn Định",
+     "death_year": 1973
+    },
+    "noise": [
+     "năm hy sinh lệch 1",
+     "không nhớ quê"
+    ],
+    "score": 55.0,
+    "in_candidates": true
+   },
+   {
+    "record": "Trần Văn Báo",
+    "query": {
+     "name": "Trần Văn Báo",
+     "death_year": 1978
+    },
+    "noise": [
+     "không nhớ quê"
+    ],
+    "score": 55.0,
+    "in_candidates": true
+   },
+   {
+    "record": "Bùi Quang Nghiêm",
+    "query": {
+     "name": "Bùi Nghiêm",
+     "death_year": 1969
+    },
+    "noise": [
+     "bỏ tên đệm",
+     "không nhớ quê"
+    ],
+    "score": 55.0,
+    "in_candidates": true
+   }
+  ]
+ },
+ "decisions": {
+  "approved": 1811,
+  "rejected": 0,
+  "pending": 1092,
+  "queue_precision": 1.0
+ }
+}

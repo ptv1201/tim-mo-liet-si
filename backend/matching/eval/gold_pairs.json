@@ -1,0 +1,550 @@
+{
+ "description": "Bộ cặp có nhãn đúng/sai để đánh giá công thức so khớp. same=true: cùng một liệt sĩ; false: hai người khác nhau. Mỗi cặp mô phỏng một tình huống thật thường gặp (ghi chú ở 'case').",
+ "pairs": [
+  {
+   "case": "Khớp đủ thông tin",
+   "same": true,
+   "a": {
+    "name": "Nguyễn Văn Hoạt",
+    "birth_year": 1950,
+    "death_year": 1972,
+    "hometown": "xã Hải Anh, huyện Hải Hậu, Nam Định",
+    "unit": "Trung đoàn 24, Sư đoàn 304"
+   },
+   "b": {
+    "name": "Nguyễn Văn Hoạt",
+    "birth_year": 1950,
+    "death_year": 1972,
+    "hometown": "Hải Anh, Hải Hậu, Nam Định",
+    "unit": "E24 F304",
+    "cemetery": "Nghĩa trang Trường Sơn"
+   }
+  },
+  {
+   "case": "Thiếu tên đệm trên bia",
+   "same": true,
+   "a": {
+    "name": "Nguyễn Văn An",
+    "birth_year": 1948,
+    "death_year": 1971,
+    "hometown": "Thanh Hóa"
+   },
+   "b": {
+    "name": "Nguyễn An",
+    "birth_year": 1948,
+    "death_year": 1971,
+    "hometown": "Thọ Xuân, Thanh Hóa"
+   }
+  },
+  {
+   "case": "Năm sinh lệch 1 (khai tăng tuổi)",
+   "same": true,
+   "a": {
+    "name": "Trần Văn Bình",
+    "birth_year": 1953,
+    "death_year": 1972,
+    "hometown": "Hà Tĩnh",
+    "unit": "Trung đoàn 48"
+   },
+   "b": {
+    "name": "Trần Văn Bình",
+    "birth_year": 1952,
+    "death_year": 1972,
+    "hometown": "Hà Tĩnh",
+    "unit": "e48"
+   }
+  },
+  {
+   "case": "Quê ghi tên tỉnh hợp nhất Hà Nam Ninh",
+   "same": true,
+   "a": {
+    "name": "Phạm Văn Đức",
+    "birth_year": 1955,
+    "death_year": 1979,
+    "hometown": "Hà Nam Ninh"
+   },
+   "b": {
+    "name": "Phạm Văn Đức",
+    "birth_year": 1955,
+    "death_year": 1979,
+    "hometown": "Ý Yên, Nam Định"
+   }
+  },
+  {
+   "case": "Quê ghi Nghệ Tĩnh",
+   "same": true,
+   "a": {
+    "name": "Lê Văn Hùng",
+    "birth_year": 1958,
+    "death_year": 1978,
+    "hometown": "Nghệ Tĩnh"
+   },
+   "b": {
+    "name": "Lê Văn Hùng",
+    "birth_year": 1958,
+    "death_year": 1978,
+    "hometown": "Đức Thọ, Hà Tĩnh"
+   }
+  },
+  {
+   "case": "Hà Tây và Hà Nội",
+   "same": true,
+   "a": {
+    "name": "Đỗ Văn Thắng",
+    "birth_year": 1949,
+    "death_year": 1968,
+    "hometown": "Hà Tây"
+   },
+   "b": {
+    "name": "Đỗ Văn Thắng",
+    "birth_year": 1949,
+    "death_year": 1968,
+    "hometown": "Ba Vì, Hà Nội"
+   }
+  },
+  {
+   "case": "Chữ viết tắt đơn vị và tiền tố Liệt sĩ",
+   "same": true,
+   "a": {
+    "name": "Liệt sĩ: Hoàng Văn Sơn",
+    "death_year": 1968,
+    "hometown": "Phú Thọ",
+    "unit": "Tiểu đoàn 2, Trung đoàn 64"
+   },
+   "b": {
+    "name": "Hoàng Văn Sơn",
+    "death_year": 1968,
+    "hometown": "Vĩnh Phú",
+    "unit": "d2 e64"
+   }
+  },
+  {
+   "case": "Gõ không dấu",
+   "same": true,
+   "a": {
+    "name": "Bùi Thị Hằng",
+    "birth_year": 1951,
+    "death_year": 1972,
+    "hometown": "Quảng Bình"
+   },
+   "b": {
+    "name": "Bui Thi Hang",
+    "birth_year": 1951,
+    "death_year": 1972,
+    "hometown": "Quang Binh"
+   }
+  },
+  {
+   "case": "Năm hy sinh lệch 1 (ngày báo tử)",
+   "same": true,
+   "a": {
+    "name": "Vũ Đình Lợi",
+    "birth_year": 1950,
+    "death_year": 1975,
+    "hometown": "Thái Bình",
+    "cemetery": "Nghĩa trang liệt sĩ Đường 9"
+   },
+   "b": {
+    "name": "Vũ Đình Lợi",
+    "birth_year": 1950,
+    "death_year": 1974,
+    "hometown": "Thái Bình",
+    "cemetery": "NTLS Quốc gia Đường 9"
+   }
+  },
+  {
+   "case": "Có tên cha mẹ trùng",
+   "same": true,
+   "a": {
+    "name": "Ngô Văn Tư",
+    "death_year": 1970,
+    "father": "Ngô Văn Ba",
+    "mother": "Lê Thị Năm",
+    "hometown": "Hải Dương"
+   },
+   "b": {
+    "name": "Ngô Văn Tư",
+    "death_year": 1970,
+    "father": "Ngô Văn Ba",
+    "hometown": "Hải Phòng"
+   }
+  },
+  {
+   "case": "Tên + quê + nghĩa trang, không có năm",
+   "same": true,
+   "a": {
+    "name": "Đinh Công Tráng",
+    "hometown": "Ninh Bình",
+    "cemetery": "Nghĩa trang Trường Sơn"
+   },
+   "b": {
+    "name": "Đinh Công Tráng",
+    "hometown": "Gia Viễn, Ninh Bình",
+    "cemetery": "Nghĩa trang liệt sĩ quốc gia Trường Sơn"
+   }
+  },
+  {
+   "case": "Bia mộ ghi tắt họ đệm, quê huyện trùng",
+   "same": true,
+   "a": {
+    "name": "Trịnh Xuân Thủy",
+    "birth_year": 1952,
+    "death_year": 1973,
+    "hometown": "huyện Nông Cống, Thanh Hóa"
+   },
+   "b": {
+    "name": "Trịnh Thủy",
+    "birth_year": 1952,
+    "death_year": 1973,
+    "hometown": "Nông Cống, Thanh Hóa"
+   }
+  },
+  {
+   "case": "Khác tên chính một chữ cái: An / Anh",
+   "same": false,
+   "a": {
+    "name": "Nguyễn Văn An",
+    "birth_year": 1950,
+    "death_year": 1972,
+    "hometown": "Nam Định"
+   },
+   "b": {
+    "name": "Nguyễn Văn Anh",
+    "birth_year": 1950,
+    "death_year": 1972,
+    "hometown": "Nam Định"
+   }
+  },
+  {
+   "case": "Khác họ cùng tên đệm, tên",
+   "same": false,
+   "a": {
+    "name": "Nguyễn Văn Dũng",
+    "birth_year": 1951,
+    "death_year": 1972,
+    "hometown": "Thanh Hóa"
+   },
+   "b": {
+    "name": "Lý Văn Dũng",
+    "birth_year": 1951,
+    "death_year": 1972,
+    "hometown": "Thanh Hóa"
+   }
+  },
+  {
+   "case": "Cùng tỉnh mới nhưng khác tỉnh cũ: Thái Bình / Hưng Yên",
+   "same": false,
+   "a": {
+    "name": "Phạm Văn Hải",
+    "birth_year": 1950,
+    "death_year": 1972,
+    "hometown": "Thái Bình"
+   },
+   "b": {
+    "name": "Phạm Văn Hải",
+    "birth_year": 1950,
+    "death_year": 1972,
+    "hometown": "Hưng Yên"
+   }
+  },
+  {
+   "case": "Cùng tỉnh mới nhưng khác tỉnh cũ: Hà Nam / Nam Định",
+   "same": false,
+   "a": {
+    "name": "Trần Văn Long",
+    "birth_year": 1949,
+    "death_year": 1971,
+    "hometown": "Hà Nam"
+   },
+   "b": {
+    "name": "Trần Văn Long",
+    "birth_year": 1949,
+    "death_year": 1971,
+    "hometown": "Nam Định"
+   }
+  },
+  {
+   "case": "Tên phổ biến, chỉ trùng tên",
+   "same": false,
+   "a": {
+    "name": "Nguyễn Văn Hùng"
+   },
+   "b": {
+    "name": "Nguyễn Văn Hùng"
+   }
+  },
+  {
+   "case": "Tên phổ biến + một mốc năm",
+   "same": false,
+   "a": {
+    "name": "Nguyễn Văn An",
+    "death_year": 1972
+   },
+   "b": {
+    "name": "Nguyễn Văn An",
+    "death_year": 1972
+   }
+  },
+  {
+   "case": "Năm sinh lệch nhiều",
+   "same": false,
+   "a": {
+    "name": "Lê Văn Tám",
+    "birth_year": 1945,
+    "death_year": 1968,
+    "hometown": "Nghệ An"
+   },
+   "b": {
+    "name": "Lê Văn Tám",
+    "birth_year": 1955,
+    "death_year": 1968,
+    "hometown": "Nghệ An"
+   }
+  },
+  {
+   "case": "Khác tỉnh hoàn toàn",
+   "same": false,
+   "a": {
+    "name": "Hoàng Văn Thái",
+    "birth_year": 1952,
+    "death_year": 1972,
+    "hometown": "Cao Bằng"
+   },
+   "b": {
+    "name": "Hoàng Văn Thái",
+    "birth_year": 1952,
+    "death_year": 1972,
+    "hometown": "Cà Mau"
+   }
+  },
+  {
+   "case": "Khác huyện cùng tỉnh, khác đơn vị",
+   "same": false,
+   "a": {
+    "name": "Nguyễn Văn Sơn",
+    "birth_year": 1950,
+    "death_year": 1970,
+    "hometown": "Thọ Xuân, Thanh Hóa",
+    "unit": "Trung đoàn 9"
+   },
+   "b": {
+    "name": "Nguyễn Văn Sơn",
+    "birth_year": 1950,
+    "death_year": 1970,
+    "hometown": "Hoằng Hóa, Thanh Hóa",
+    "unit": "Trung đoàn 66"
+   }
+  },
+  {
+   "case": "Khác tên đệm, cùng tên + năm",
+   "same": false,
+   "a": {
+    "name": "Nguyễn Văn Sơn",
+    "death_year": 1972,
+    "hometown": "Hà Tĩnh"
+   },
+   "b": {
+    "name": "Nguyễn Như Sơn",
+    "death_year": 1972,
+    "hometown": "Nghệ An"
+   }
+  },
+  {
+   "case": "Hồ / Thơ (tên gần giống sau bỏ dấu)",
+   "same": false,
+   "a": {
+    "name": "Đinh Văn Hồ",
+    "birth_year": 1950,
+    "death_year": 1972,
+    "hometown": "Quảng Trị"
+   },
+   "b": {
+    "name": "Đinh Văn Thơ",
+    "birth_year": 1950,
+    "death_year": 1972,
+    "hometown": "Quảng Trị"
+   }
+  },
+  {
+   "case": "Cùng tên, khác đơn vị, khác nghĩa trang",
+   "same": false,
+   "a": {
+    "name": "Trần Văn Minh",
+    "death_year": 1968,
+    "unit": "Sư đoàn 325",
+    "cemetery": "Nghĩa trang Đường 9"
+   },
+   "b": {
+    "name": "Trần Văn Minh",
+    "death_year": 1968,
+    "unit": "Sư đoàn 9",
+    "cemetery": "Nghĩa trang Biên Hòa"
+   }
+  },
+  {
+   "case": "Khác tên đệm: Văn / Đình (cùng họ, tên, năm, quê)",
+   "same": false,
+   "a": {
+    "name": "Nguyễn Văn Sơn",
+    "birth_year": 1950,
+    "death_year": 1972,
+    "hometown": "Thanh Hóa"
+   },
+   "b": {
+    "name": "Nguyễn Đình Sơn",
+    "birth_year": 1950,
+    "death_year": 1972,
+    "hometown": "Thanh Hóa"
+   }
+  },
+  {
+   "case": "Khác tên đệm: Văn / Thị",
+   "same": false,
+   "a": {
+    "name": "Nguyễn Văn Lan",
+    "death_year": 1970,
+    "hometown": "Nghệ An",
+    "unit": "Trung đoàn 9"
+   },
+   "b": {
+    "name": "Nguyễn Thị Lan",
+    "death_year": 1970,
+    "hometown": "Nghệ An",
+    "unit": "Trung đoàn 9"
+   }
+  },
+  {
+   "case": "Khác tên đệm: Hữu / Xuân, cùng đơn vị",
+   "same": false,
+   "a": {
+    "name": "Trần Hữu Thắng",
+    "birth_year": 1948,
+    "death_year": 1968,
+    "hometown": "Hà Tĩnh"
+   },
+   "b": {
+    "name": "Trần Xuân Thắng",
+    "birth_year": 1948,
+    "death_year": 1968,
+    "hometown": "Hà Tĩnh"
+   }
+  },
+  {
+   "case": "Tên đệm hai chữ, một bên ghi tắt (Văn Hữu / Hữu)",
+   "same": true,
+   "a": {
+    "name": "Trần Văn Hữu Nghĩa",
+    "birth_year": 1951,
+    "death_year": 1972,
+    "hometown": "Quảng Bình"
+   },
+   "b": {
+    "name": "Trần Hữu Nghĩa",
+    "birth_year": 1951,
+    "death_year": 1972,
+    "hometown": "Quảng Bình"
+   }
+  },
+  {
+   "case": "Khai tăng tuổi 3 năm để nhập ngũ",
+   "same": true,
+   "a": {
+    "name": "Lê Văn Cường",
+    "birth_year": 1952,
+    "death_year": 1971,
+    "hometown": "Nam Định",
+    "unit": "Trung đoàn 64"
+   },
+   "b": {
+    "name": "Lê Văn Cường",
+    "birth_year": 1949,
+    "death_year": 1971,
+    "hometown": "Nam Định",
+    "unit": "E64"
+   }
+  },
+  {
+   "case": "Đoàn 559 ghi đủ và ghi mỗi số",
+   "same": true,
+   "a": {
+    "name": "Phạm Văn Quý",
+    "death_year": 1969,
+    "unit": "Đoàn 559",
+    "cemetery": "Nghĩa trang Trường Sơn"
+   },
+   "b": {
+    "name": "Phạm Văn Quý",
+    "death_year": 1969,
+    "unit": "559",
+    "cemetery": "NTLS Quốc gia Trường Sơn"
+   }
+  },
+  {
+   "case": "Cùng huyện đội",
+   "same": true,
+   "a": {
+    "name": "Hồ Văn Lợi",
+    "death_year": 1967,
+    "unit": "Huyện đội Vĩnh Linh"
+   },
+   "b": {
+    "name": "Hồ Văn Lợi",
+    "death_year": 1967,
+    "unit": "huyện đội Vĩnh Linh",
+    "hometown": "Vĩnh Linh, Quảng Trị"
+   }
+  },
+  {
+   "case": "Năm hy sinh lệch 4 năm",
+   "same": false,
+   "a": {
+    "name": "Đặng Văn Hòa",
+    "birth_year": 1948,
+    "death_year": 1968,
+    "hometown": "Hải Dương"
+   },
+   "b": {
+    "name": "Đặng Văn Hòa",
+    "birth_year": 1948,
+    "death_year": 1972,
+    "hometown": "Hải Dương"
+   }
+  },
+  {
+   "case": "Cùng cấp trung đoàn, khác số hiệu",
+   "same": false,
+   "a": {
+    "name": "Vũ Văn Toàn",
+    "birth_year": 1950,
+    "death_year": 1972,
+    "hometown": "Thái Bình",
+    "unit": "Trung đoàn 9"
+   },
+   "b": {
+    "name": "Vũ Văn Toàn",
+    "birth_year": 1950,
+    "death_year": 1972,
+    "hometown": "Thái Bình",
+    "unit": "Trung đoàn 66"
+   }
+  },
+  {
+   "case": "Trung đoàn và sư đoàn (khác cấp) không mâu thuẫn",
+   "same": true,
+   "a": {
+    "name": "Ngô Văn Phúc",
+    "birth_year": 1953,
+    "death_year": 1972,
+    "hometown": "Hà Nam",
+    "unit": "Trung đoàn 48"
+   },
+   "b": {
+    "name": "Ngô Văn Phúc",
+    "birth_year": 1953,
+    "death_year": 1972,
+    "hometown": "Hà Nam",
+    "unit": "Sư đoàn 320"
+   }
+  }
+ ]
+}
