@@ -6,18 +6,19 @@ from datetime import datetime
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import TestCase, override_settings
+from django.utils import timezone
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 
 from community.contact import DAILY_LIMIT
-from community.models import ContactRequest, Notification, Post, Profile, ReviewStatus
+from community.models import ContactRequest, Notification, Post, PostImage, Profile, ReviewStatus
 from community.roles import ADMIN_GROUP, set_moderator
 from matching import pipeline
 from matching.excel_import import ExcelImportError, import_file
 from matching.extract import rule_extract
 from matching.management.commands.evaluate_matching import GOLD, profile_from_dict
-from matching.models import MartyrRecord, MatchPair
+from matching.models import AuditLog, MartyrRecord, MatchItem, MatchPair
 from matching.normalize import is_nameless
 from matching.rules import RULES, explain
 from matching.scoring import score
@@ -177,6 +178,72 @@ class QuickPostTests(TestCase):
         self.assertEqual(c.post("/api/posts/quick/", {"text": "tìm mộ"}, format="json").status_code, 400)
 
 
+    def test_name_by_kinship(self):
+        c = client_for(mk("chau"))
+        for text, name in [("Tìm mộ ông nội tôi là Nguyễn Văn An, hy sinh 1972", "Nguyễn Văn An"),
+                           ("chú ruột cháu tên lê văn bình hy sinh 1968 ở quảng trị", "Lê Văn Bình"),
+                           ("Tìm mộ ông cháu Trần Văn Tài sinh 1948", "Trần Văn Tài"),
+                           ("Mọi thông tin liên hệ: anh Phạm Văn Hùng, mộ ở Trường Sơn", "")]:
+            f = c.post("/api/posts/parse/", {"text": text}, format="json").json()["fields"]
+            self.assertEqual(f["martyr_name"], name, text)
+
+
+class NotificationDeleteTests(TestCase):
+    def test_delete_one_and_clear_read(self):
+        u, other = mk("nd1"), mk("nd2")
+        a = Notification.objects.create(user=u, kind="system", title="A")
+        b = Notification.objects.create(user=u, kind="system", title="B", read_at=timezone.now())
+        Notification.objects.create(user=u, kind="system", title="C")
+        x = Notification.objects.create(user=other, kind="system", title="X", read_at=timezone.now())
+        c = client_for(u)
+        self.assertEqual(c.delete(f"/api/notifications/{x.pk}/").status_code, 404)  # không xóa được của người khác
+        self.assertEqual(c.delete(f"/api/notifications/{a.pk}/").status_code, 204)
+        self.assertEqual(c.post("/api/notifications/clear_read/").json()["deleted"], 1)
+        self.assertEqual(list(Notification.objects.filter(user=u).values_list("title", flat=True)), ["C"])
+        self.assertTrue(Notification.objects.filter(pk=x.pk).exists())
+        self.assertFalse(Notification.objects.filter(pk=b.pk).exists())
+
+
+class ModerationListTests(TestCase):
+    def setUp(self):
+        self.author = mk("tacgia")
+        self.mod = mk("kd")
+        set_moderator(self.mod, True)
+        self.m = client_for(self.mod)
+
+    def test_reject_once_then_resubmit_then_delete(self):
+        p = Post.objects.create(author=self.author, kind="seeking", title="Bài thử", martyr_name="Lê Văn A",
+                                review_status=ReviewStatus.PENDING)
+        url = f"/api/mod/posts/{p.pk}/"
+        self.assertEqual(self.m.post(url + "review/", {"action": "reject", "note": "Thiếu tên"}, format="json")
+                         .status_code, 200)
+        r = self.m.post(url + "review/", {"action": "reject", "note": "Lần 2"}, format="json")
+        self.assertEqual(r.status_code, 400)  # đã trả về rồi: không trả về lần nữa
+        self.assertEqual(Notification.objects.filter(user=self.author, title="Bài của bạn cần chỉnh sửa").count(), 1)
+        # Người đăng sửa bài: vào lại hàng chờ, kiểm duyệt được báo
+        r = client_for(self.author).patch(f"/api/posts/{p.pk}/", {"title": "Bài thử đã sửa"}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        p.refresh_from_db()
+        self.assertEqual(p.review_status, ReviewStatus.PENDING)
+        self.assertTrue(Notification.objects.filter(user=self.mod, title__startswith="Bài đã sửa theo góp ý").exists())
+        self.assertEqual(self.m.post(url + "delete/", {}, format="json").status_code, 400)  # cần lý do
+        self.assertEqual(self.m.post(url + "delete/", {"note": "Bài thử"}, format="json").status_code, 204)
+        self.assertFalse(Post.objects.filter(pk=p.pk).exists())
+        self.assertTrue(Notification.objects.filter(user=self.author, title="Bài của bạn đã bị xóa").exists())
+
+    def test_paging_and_date_filter(self):
+        from datetime import timedelta
+        for i in range(25):
+            Post.objects.create(author=self.author, kind="seeking", title=f"B{i}", review_status=ReviewStatus.PENDING)
+        old = Post.objects.filter(title="B0").first()
+        Post.objects.filter(pk=old.pk).update(created_at=timezone.now() - timedelta(days=40))
+        r = self.m.get("/api/mod/posts/?status=pending").json()
+        self.assertEqual((r["count"], len(r["results"]), bool(r["next"])), (25, 20, True))
+        self.assertEqual(len(self.m.get("/api/mod/posts/?status=pending&page=2").json()["results"]), 5)
+        since = (timezone.localdate() - timedelta(days=7)).isoformat()
+        self.assertEqual(self.m.get(f"/api/mod/posts/?status=pending&date_from={since}").json()["count"], 24)
+
+
 class ContactRequestTests(TestCase):
     def setUp(self):
         self.owner = mk("nguoidang", phone="0900000001")
@@ -216,15 +283,29 @@ class ContactRequestTests(TestCase):
                          .status_code, 400)  # đóng phải có lý do
         r = m.post(f"/api/mod/contact-requests/{rid}/act/", {"action": "forwarded"}, format="json")
         self.assertEqual(r.json()["status"], "forwarded")
-        self.assertTrue(Notification.objects.filter(user=self.seeker, title="Đã kết nối liên hệ").exists())
+        n = Notification.objects.get(user=self.seeker, title="Đã kết nối liên hệ")
+        self.assertIn("Zalo chủ bài", n.body)  # chuyển liên hệ thật: người tìm nhận liên hệ người đăng
+        self.assertIn("0900000002", Notification.objects.get(user=self.owner, title="Đã kết nối liên hệ").body)
+        sent = s.get("/api/contact-requests/?box=sent").json()["results"][0]
+        self.assertIn("Zalo chủ bài", sent["shared_contact"])
+        got = o.get("/api/contact-requests/?box=received").json()["results"][0]
+        self.assertIn("0900000002", got["shared_contact"])
 
-    def test_record_goes_straight_to_moderator(self):
-        r = client_for(self.seeker).post("/api/contact-requests/", {"record_id": self.rec.pk, "message": "Xin liên hệ"},
-                                         format="json")
-        self.assertEqual(r.json()["status"], "waiting_mod")
-        item = client_for(self.mod).get("/api/mod/contact-requests/").json()["results"][0]
-        self.assertEqual(item["target"]["owner"]["phone"], "0988")
-        self.assertEqual(client_for(self.seeker).get(f"/api/records/{self.rec.pk}/").json().get("provider_phone"), None)
+    def test_collected_data_has_no_contact_request(self):
+        # Luật D11: bản ghi admin nhập và bài nhập từ Facebook chỉ để link gốc, không có yêu cầu liên hệ
+        s = client_for(self.seeker)
+        r = s.post("/api/contact-requests/", {"record_id": self.rec.pk, "message": "Xin liên hệ"}, format="json")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("bài/trang gốc", r.json()["detail"])
+        fb = Post.objects.create(author=self.owner, kind="providing", title="Ảnh mộ", cemetery="NTLS A",
+                                 review_status=ReviewStatus.APPROVED, external_source="Nhóm FB",
+                                 external_url="https://www.facebook.com/groups/1/posts/2/")
+        self.assertEqual(s.post("/api/contact-requests/", {"post_id": fb.pk, "message": "x"}, format="json")
+                         .status_code, 400)
+        self.assertEqual(s.get(f"/api/posts/{fb.pk}/").json()["contact_mode"], "link")
+        self.assertEqual(s.get(f"/api/posts/{self.post.pk}/").json()["contact_mode"], "owner")
+        self.assertEqual(s.get(f"/api/records/{self.rec.pk}/").json().get("provider_phone"), None)
+        self.assertFalse(ContactRequest.objects.exists())
 
     def test_limits(self):
         o = client_for(self.owner)
@@ -237,9 +318,10 @@ class ContactRequestTests(TestCase):
         self.assertEqual(s.post("/api/contact-requests/", {"post_id": self.post.pk, "message": "b"}, format="json")
                          .status_code, 400)  # trùng yêu cầu đang mở
         for i in range(DAILY_LIMIT):
-            MartyrRecord.objects.create(full_name=f"A{i}", source="Z", source_ref=str(i))
-        codes = [s.post("/api/contact-requests/", {"record_id": r.pk, "message": "m"}, format="json").status_code
-                 for r in MartyrRecord.objects.filter(source="Z")]
+            Post.objects.create(author=self.owner, kind="providing", title=f"Z{i}", cemetery="NTLS",
+                                review_status=ReviewStatus.APPROVED)
+        codes = [s.post("/api/contact-requests/", {"post_id": p.pk, "message": "m"}, format="json").status_code
+                 for p in Post.objects.filter(title__startswith="Z")]
         self.assertEqual(codes[-1], 400)  # vượt giới hạn mỗi ngày
         self.assertEqual(ContactRequest.objects.filter(requester=self.seeker).count(), DAILY_LIMIT)
 
@@ -284,38 +366,18 @@ class ContactModeTests(TestCase):
 
     def test_record_api_shows_mode_and_next_steps(self):
         data = APIClient().get(f"/api/records/{self.grave.pk}/").json()
-        self.assertEqual(data["contact_mode"], "none")
+        self.assertEqual(data["contact_mode"], "none")  # danh sách mộ Excel: không link, chỉ bước tiếp theo
         self.assertTrue(any("Khu A, hàng 3, mộ 12" in s for s in data["next_steps"]))
         self.assertTrue(any("Sở Nội vụ" in s for s in data["next_steps"]))
-        self.assertEqual(APIClient().get(f"/api/records/{self.ccb.pk}/").json()["contact_mode"], "provider")
+        self.ccb.source_url = "http://chinhsachquandoi.gov.vn/liet-si-ccb/2.htm"
+        self.ccb.save()
+        self.assertEqual(APIClient().get(f"/api/records/{self.ccb.pk}/").json()["contact_mode"], "link")
 
-    def test_no_provider_becomes_verify_request(self):
-        s, m = client_for(self.seeker), client_for(self.mod)
-        r = s.post("/api/contact-requests/", {"record_id": self.grave.pk, "message": "Nhờ xác minh mộ bác tôi",
-                                              "kind": "contact"}, format="json").json()
-        self.assertEqual((r["kind"], r["status"]), ("verify", "waiting_mod"))
-        url = f"/api/mod/contact-requests/{r['id']}/act/"
-        self.assertEqual(m.post(url, {"action": "forwarded"}, format="json").status_code, 400)  # không có ai để chuyển
-        self.assertEqual(m.post(url, {"action": "answered"}, format="json").status_code, 400)   # phải ghi kết quả
-        r = m.post(url, {"action": "answered", "note": "Đã gọi ban quản lý: mộ đúng vị trí, bia ghi rõ tên."},
-                   format="json").json()
-        self.assertEqual(r["status"], "answered")
-        self.assertTrue(Notification.objects.filter(user=self.seeker, title="Kết quả hỗ trợ xác minh").exists())
-
-    def test_provider_must_consent_before_forward(self):
-        r = client_for(self.seeker).post("/api/contact-requests/", {"record_id": self.ccb.pk, "message": "Xin liên hệ ạ"},
-                                         format="json").json()
-        self.assertEqual(r["kind"], "contact")
-        m = client_for(self.mod)
-        item = m.get("/api/mod/contact-requests/").json()["results"][0]
-        self.assertTrue(item["needs_provider_consent"])
-        url = f"/api/mod/contact-requests/{r['id']}/act/"
-        resp = m.post(url, {"action": "forwarded"}, format="json")
-        self.assertEqual(resp.status_code, 400)
-        self.assertIn("ĐỒNG Ý", resp.json()["detail"])
-        r = m.post(url, {"action": "forwarded", "provider_consent": True}, format="json").json()
-        self.assertEqual(r["status"], "forwarded")
-        self.assertIsNotNone(r["provider_consent_at"])
+    def test_clean_facebook_link(self):
+        from community.contact import clean_fb_url
+        self.assertEqual(clean_fb_url("https://www.facebook.com/groups/49/posts/19/?comment_id=1&__cft__[0]=AZ"),
+                         "https://www.facebook.com/groups/49/posts/19/")
+        self.assertEqual(clean_fb_url("", "49"), "https://www.facebook.com/groups/49/")
 
     def test_match_with_grave_list_has_no_consent_step(self):
         from matching.services import approve, give_consent, ModerationError, send_notification
@@ -332,6 +394,7 @@ class ContactModeTests(TestCase):
         send_notification(pair, self.mod)
         data = client_for(author).get("/api/matches/").json()["results"][0]
         self.assertEqual(data["other_contact_mode"], "none")
+        self.assertIn("url", data["other"])
         self.assertTrue(data["next_steps"])
         with self.assertRaises(ModerationError):
             give_consent(pair, author)
@@ -378,3 +441,194 @@ class ScoreV8Tests(TestCase):
         _, bd = self.s({"name": "Ngô Văn Phúc", "death_year": 1972, "unit": "HT 810"},
                        {"name": "Ngô Văn Phúc", "death_year": 1972, "unit": "HT 860"})
         self.assertNotIn("unit", bd["conflicts"])  # hòm thư đổi theo thời gian
+
+
+@override_settings(DATA_JOB_SYNC=True)
+class DataJobTests(TestCase):
+    """Nút cập nhật dữ liệu nguồn của admin: cào lại nguồn / nhập file Excel, chạy như tác vụ nền."""
+
+    def setUp(self):
+        from django.contrib.auth.models import Group
+        self.admin = mk("qt-data")
+        self.admin.groups.add(Group.objects.get_or_create(name=ADMIN_GROUP)[0])
+        self.c = client_for(self.admin)
+
+    def test_only_admin(self):
+        mod = mk("kd-data")
+        set_moderator(mod, True)
+        self.assertEqual(client_for(mod).get("/api/mod/data-jobs/").status_code, 403)
+        data = self.c.get("/api/mod/data-jobs/").json()
+        self.assertEqual(data["state"], "idle")
+        self.assertEqual({s["kind"] for s in data["sources"]}, {"nguoiduado", "chinhsachquandoi"})
+
+    def test_excel_upload_runs_as_job(self):
+        f = SimpleUploadedFile("ds.xlsx", messy_workbook())
+        self.assertEqual(self.c.post("/api/mod/import/", {"file": f, "source": "", "dry_run": "0"}).status_code, 400)
+        f.seek(0)
+        r = self.c.post("/api/mod/import/", {"file": f, "source": "DS xã Hải Anh", "dry_run": "0"})
+        self.assertEqual(r.status_code, 202, r.content)
+        st = self.c.get("/api/mod/data-jobs/").json()
+        self.assertEqual((st["state"], st["kind"]), ("done", "excel"), st)
+        self.assertEqual(MartyrRecord.objects.filter(source="DS xã Hải Anh").count(), 3)
+        self.assertEqual(st["result"]["new_records"], 3)
+
+    def test_crawl_job_with_fake_crawler(self):
+        """Chạy đúng đường đi thật (tiến trình con -> CSV -> lệnh nhập), thay crawler Selenium bằng script giả."""
+        import sys
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from matching import data_jobs
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "fake_crawl.py").write_text(
+            "import csv, sys\n"
+            "out = sys.argv[sys.argv.index('--out') + 1]\n"
+            "cols = ['STT','ID','URL','HoTenLietSi','QueQuan','NgayNhapNgu','CapBac','ChucVu','DonVi','NgayHiSinh',"
+            "'LyDoHiSinh','DiaDiemHiSinh','NoiAnTang','NguoiCungCap_HoTen','NguoiCungCap_NamSinh',"
+            "'NguoiCungCap_DienThoai','NguoiCungCap_DiaChi','NguoiCungCap_NamNhapNgu','NguoiCungCap_CapBac',"
+            "'NguoiCungCap_ChucVu','NguoiCungCap_DonVi']\n"
+            "w = csv.DictWriter(open(out, 'w', encoding='utf-8-sig', newline=''), fieldnames=cols)\n"
+            "w.writeheader(); w.writerow({'STT': 1, 'ID': '99001', 'HoTenLietSi': 'Lê Văn Mới', 'QueQuan': 'Nghệ An',"
+            " 'NgayHiSinh': '1972', 'NguoiCungCap_HoTen': 'CCB A', 'NguoiCungCap_DienThoai': '0912'})\n"
+            "print('TIẾN ĐỘ trang 1/1: 1 dòng, 1 mới | tổng mới 1', flush=True)\n"
+            "print('KẾT QUẢ: thêm 1 bản ghi mới', flush=True)\n", encoding="utf-8")
+        src = {**data_jobs.SOURCES["chinhsachquandoi"], "script": "fake_crawl.py", "args": []}
+        with mock.patch.object(data_jobs, "CRAWLER_DIR", tmp), mock.patch.object(data_jobs, "DATA_DIR", tmp), \
+                mock.patch.dict(data_jobs.SOURCES, {"chinhsachquandoi": src}), \
+                mock.patch.object(data_jobs, "crawler_python", return_value=sys.executable):
+            r = self.c.post("/api/mod/data-jobs/", {"kind": "chinhsachquandoi"}, format="json")
+        self.assertEqual(r.status_code, 202, r.content)
+        st = self.c.get("/api/mod/data-jobs/").json()
+        self.assertEqual(st["state"], "done", st.get("error"))
+        self.assertEqual(st["result"]["crawl"], "Cào: thêm 1 bản ghi mới")
+        rec = MartyrRecord.objects.get(source_ref="99001")
+        self.assertEqual((rec.full_name, rec.provider_phone), ("Lê Văn Mới", "0912"))
+        self.assertTrue(AuditLog.objects.filter(action="data_update").exists())
+
+    def test_bad_kind(self):
+        self.assertEqual(self.c.post("/api/mod/data-jobs/", {"kind": "x"}, format="json").status_code, 400)
+
+
+class DeepSeekCallTests(TestCase):
+    @override_settings(DEEPSEEK={"API_KEY": "sk-test", "BASE_URL": "https://api.deepseek.com",
+                                 "MODEL": "deepseek-flash", "TIMEOUT": 5})
+    def test_thinking_disabled_and_json_mode(self):
+        """Mỗi lần gọi phải TẮT chế độ suy nghĩ (không trả tiền token suy luận) và yêu cầu JSON."""
+        from unittest import mock
+        from matching import llm
+        fake = mock.Mock()
+        fake.json.return_value = {"choices": [{"message": {"content": '{"name": "Nguyễn Văn An"}'}}],
+                                  "usage": {"prompt_tokens": 10, "completion_tokens": 5}}
+        with mock.patch("matching.llm.requests.post", return_value=fake) as post:
+            self.assertEqual(llm.chat_json("sys", "text"), {"name": "Nguyễn Văn An"})
+        body = post.call_args.kwargs["json"]
+        self.assertEqual(body["thinking"], {"type": "disabled"})
+        self.assertEqual(body["model"], "deepseek-flash")
+        self.assertEqual(body["response_format"], {"type": "json_object"})
+
+
+@override_settings(DEEPSEEK={"API_KEY": "sk-test", "BASE_URL": "https://api.deepseek.com",
+                             "MODEL": "deepseek-flash", "TIMEOUT": 5})
+class StaleTokenLoginTests(TestCase):
+    def test_login_ignores_stale_token(self):
+        from django.test import Client
+        u = mk("cu")
+        u.set_password("MatKhau@2026")
+        u.save()
+        c = Client(HTTP_AUTHORIZATION="Token tokencuadaxoa0000000000000000000000000")
+        r = c.post("/api/auth/login/", {"email": u.username, "password": "MatKhau@2026"},
+                   content_type="application/json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertIn("token", r.json())
+
+
+class ImageReadingTests(TestCase):
+    """Đọc ảnh bài đăng bằng DeepSeek (giả lập phản hồi, không gọi thật)."""
+
+    def setUp(self):
+        import tempfile
+        self.media = tempfile.mkdtemp()
+        from django.conf import settings
+        # Khóa giả: llm.chat_json_image bị thay bằng mock, không gọi mạng. Không phụ thuộc biến môi trường máy chạy test.
+        self.override = override_settings(MEDIA_ROOT=self.media,
+                                          DEEPSEEK={**settings.DEEPSEEK, "API_KEY": "sk-test-gia"})
+        self.override.enable()
+        self.author = mk("fb-sys")
+
+    def tearDown(self):
+        self.override.disable()
+
+    def post_with_images(self, n, **kw):
+        p = Post.objects.create(author=self.author, review_status=ReviewStatus.APPROVED, **kw)
+        for i in range(n):
+            PostImage.objects.create(post=p, image=SimpleUploadedFile(f"a{i}.jpg", f"img{p.pk}-{i}".encode(),
+                                                                      content_type="image/jpeg"))
+        return p
+
+    def run_reader(self, replies, **kw):
+        from unittest import mock
+        from matching import image_reader
+        with mock.patch("matching.llm.chat_json_image", side_effect=replies) as call:
+            stats = image_reader.read_posts(**kw)
+        return stats, call
+
+    def test_list_post_imports_graves_and_skips_blurry(self):
+        p = self.post_with_images(3, kind="providing", title="Phần 7 Danh sách liệt sĩ tại Nghĩa trang Cam Chính")
+        stats, _ = self.run_reader([
+            {"kind": "bia_mo", "readable": True, "useful": True, "persons": [
+                {"name": "NGUYỄN VĂN LỤC", "birth_year": 1948, "death_year": 1970, "hometown": "Hà Tĩnh"}]},
+            {"kind": "bia_mo", "readable": False, "useful": False, "persons": []},          # ảnh mờ
+            {"kind": "bia_mo", "readable": True, "useful": True, "persons": [{"name": "BÌNH", "birth_year": 1933}]},
+        ])
+        self.assertEqual((stats["read"], stats["useful"], stats["unreadable"]), (3, 1, 1))
+        from matching.image_reader import LIST_SOURCE
+        rec = MartyrRecord.objects.get(source=LIST_SOURCE)
+        self.assertEqual((rec.full_name, rec.birth_year, rec.source_kind), ("Nguyễn Văn Lục", 1948, "community"))
+        # Chạy lại: ảnh đã đọc không gọi DeepSeek nữa, không nhân đôi bản ghi
+        _, call = self.run_reader([])
+        self.assertEqual(call.call_count, 0)
+        self.assertEqual(MartyrRecord.objects.filter(source=LIST_SOURCE).count(), 1)
+
+    def test_seeking_post_enriched_only_with_matching_person(self):
+        p = self.post_with_images(2, kind="seeking", title="Tìm mộ liệt sĩ Nguyễn Văn Hiền")
+        self.run_reader([
+            {"kind": "giay_bao_tu", "readable": True, "useful": True, "persons": [
+                {"name": "Nguyễn Văn Hiền", "birth_year": 1949, "death_year": 1972, "hometown": "Đông Hưng, Thái Bình"}]},
+            {"kind": "giay_bao_tu", "readable": True, "useful": True, "persons": [
+                {"name": "Trần Văn Khác", "death_year": 1968}]},
+        ])
+        item = MatchItem.objects.get(post=p)
+        self.assertEqual((item.norm_name, item.birth_year, item.death_year), ("nguyen van hien", 1949, 1972))
+        self.assertIn("hung-yen", item.province_keys)
+        self.assertFalse(MartyrRecord.objects.exists())  # bài tìm mộ không nhập thành bản ghi nguồn
+
+    def test_misclassified_cemetery_post_imported_except_searched_person(self):
+        # "GỬI VỀ QUÊ HƯƠNG NINH BÌNH" bị xếp là tìm mộ, nhưng ảnh là nhiều bia mộ: nhập như danh sách,
+        # trừ người trùng tên bài đang tìm; ảnh của BÀI KHÁC không được tính vào bài này.
+        other = self.post_with_images(1, kind="seeking", title="Tìm mộ bác Phạm Văn Một")
+        p = self.post_with_images(3, kind="seeking", title="Gửi về quê hương Ninh Bình", body="Có cả bác Lê Văn Ba")
+        bia = lambda n, y: {"kind": "bia_mo", "readable": True, "useful": True,
+                            "persons": [{"name": n, "death_year": y, "hometown": "Ninh Bình"}]}
+        self.run_reader([bia("Phạm Văn Một", 1970), bia("Lê Văn Ba", 1968), bia("Trần Văn Bốn", 1972),
+                         bia("Đỗ Văn Năm", 1969)])
+        from matching.image_reader import LIST_SOURCE
+        recs = MartyrRecord.objects.filter(source=LIST_SOURCE)
+        self.assertEqual(sorted(r.full_name for r in recs), ["Trần Văn Bốn", "Đỗ Văn Năm"])
+        self.assertTrue(all(r.raw["post_id"] == p.pk for r in recs))
+        self.assertEqual(MatchItem.objects.get(post=other).norm_name, "pham van mot")  # bài kia vẫn được bổ sung
+
+    def test_mod_api_shows_readings(self):
+        from django.contrib.auth.models import Group
+        p = self.post_with_images(1, kind="seeking", title="Tìm mộ", review_status=ReviewStatus.PENDING) \
+            if False else None
+        p = Post.objects.create(author=self.author, kind="seeking", title="Tìm mộ bác", body="xem ảnh",
+                                review_status=ReviewStatus.PENDING)
+        PostImage.objects.create(post=p, image=SimpleUploadedFile("x.jpg", b"x", content_type="image/jpeg"))
+        self.run_reader([{"kind": "giay_bao_tu", "readable": True, "useful": True, "text": "Gọi 0912345678",
+                          "persons": [{"name": "Lê Văn Tám", "death_year": 1968}]}])
+        mod = mk("kd-img")
+        set_moderator(mod, True)
+        data = client_for(mod).get(f"/api/mod/posts/{p.pk}/").json()
+        r = data["image_readings"][0]
+        self.assertEqual(r["persons"][0]["name"], "Lê Văn Tám")
+        self.assertNotIn("0912345678", r["text"])  # đã che số điện thoại

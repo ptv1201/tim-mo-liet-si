@@ -4,6 +4,8 @@ Kiểm duyệt viên:
   GET  /api/mod/summary/                      số việc đang chờ
   GET  /api/mod/posts/?status=pending         bài chờ duyệt (kèm liên hệ riêng tư)
   POST /api/mod/posts/{id}/review/            {"action": "approve"|"reject", "note": "..."}
+  POST /api/mod/posts/{id}/delete/            {"note": "lý do"} xóa hẳn bài (bài đã duyệt: chỉ quản trị viên)
+  Các danh sách nhận thêm ?page=N&date_from=YYYY-MM-DD&date_to=YYYY-MM-DD
   GET  /api/mod/matches/?status=pending       cặp hệ thống gợi ý trùng/liên quan
   GET  /api/mod/matches/{id}/                 so sánh hai bên từng trường
   POST /api/mod/matches/{id}/act/             {"action": "approve"|"approve_notify"|"notify"|"reject"|"contact_shared"}
@@ -17,7 +19,9 @@ Quản trị viên:
   POST /api/mod/matching/                     {"mode": "quick"|"deep"} bắt đầu quét (chạy nền); {"action": "cancel"} dừng
   GET  /api/admin/users/?q=...                tìm người dùng
   POST /api/admin/users/{id}/act/             {"action": "make_moderator"|"remove_moderator"|"lock"|"unlock"}
-  POST /api/mod/import/                       multipart file + source (+ dry_run=0 để nhập thật): nhập Excel/CSV
+  POST /api/mod/import/                       multipart file + source: xem trước; dry_run=0: nhập (chạy nền)
+  GET  /api/mod/data-jobs/                    trạng thái cập nhật dữ liệu nguồn, số bản ghi mỗi nguồn
+  POST /api/mod/data-jobs/                    {"kind": "nguoiduado"|"chinhsachquandoi"} cào lại + nhập; {"action": "cancel"}
 Công khai:
   GET  /api/records/  /api/records/{id}/      bản ghi liệt sĩ (không lộ liên hệ người cung cấp)
   GET  /api/search/?q=&source=all|official|community&province=&year=&provider_role=
@@ -32,7 +36,7 @@ from rest_framework.decorators import action, api_view, parser_classes, permissi
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 
-from matching.models import AuditLog, MartyrRecord, MatchPair
+from matching.models import MartyrRecord, MatchPair
 from matching.presenters import compare_rows, pair_kind, pair_rules, side
 from matching.services import (
     ModerationError, approve, log_action, mark_contact_shared, reject, send_notification,
@@ -51,6 +55,20 @@ def _bad(msg):
     return Response({"detail": msg}, status=status.HTTP_400_BAD_REQUEST)
 
 
+def _date_range(qs, params, field="created_at"):
+    """Lọc theo ngày: ?date_from=YYYY-MM-DD&date_to=YYYY-MM-DD (tính theo giờ Việt Nam, gồm cả hai đầu)."""
+    from datetime import date
+    for key, lookup in (("date_from", "gte"), ("date_to", "lte")):
+        v = (params.get(key) or "").strip()
+        if not v:
+            continue
+        try:
+            qs = qs.filter(**{f"{field}__date__{lookup}": date.fromisoformat(v)})
+        except ValueError:
+            pass  # ngày sai định dạng: bỏ qua bộ lọc thay vì báo lỗi
+    return qs
+
+
 # --- Bản ghi liệt sĩ (công khai) ---------------------------------------------
 PRIVATE_RAW_KEYS = {"NguoiCungCap_DienThoai", "NguoiCungCap_DiaChi"}
 
@@ -60,7 +78,7 @@ class RecordSerializer(serializers.ModelSerializer):
     verification_label = serializers.CharField(source="get_verification_display", read_only=True)
     provider_role_label = serializers.SerializerMethodField()
     original = serializers.SerializerMethodField(help_text="Nội dung gốc, đã bỏ liên hệ riêng tư")
-    contact_mode = serializers.SerializerMethodField(help_text="provider | none (luật D11)")
+    contact_mode = serializers.SerializerMethodField(help_text="link | none (luật D11): không có yêu cầu liên hệ")
     next_steps = serializers.SerializerMethodField()
 
     class Meta:
@@ -183,7 +201,7 @@ def matching_run(request):
 
 
 # --- Nhập file Excel/CSV (quản trị viên) -------------------------------------
-MAX_IMPORT_BYTES = 20 * 1024 * 1024
+MAX_IMPORT_BYTES = 50 * 1024 * 1024
 
 
 @api_view(["POST"])
@@ -192,25 +210,65 @@ MAX_IMPORT_BYTES = 20 * 1024 * 1024
 def import_excel(request):
     """multipart: file, source (tên nguồn), dry_run=1|0 (mặc định 1 = chỉ xem trước), sheet (tùy chọn).
 
-    Xem trước trả về cột đã nhận ra, 10 dòng đầu đã chuẩn hóa, số dòng bỏ qua và cảnh báo theo số dòng,
-    để người nhập kiểm tra trước khi bấm nhập thật. File lớn (hàng trăm nghìn dòng) nên dùng lệnh import_excel.
+    dry_run=1: đọc ngay, trả về cột đã nhận ra, 10 dòng đầu đã chuẩn hóa, số dòng bỏ qua và cảnh báo theo số dòng,
+    để người nhập kiểm tra trước khi bấm nhập thật.
+    dry_run=0: lưu file vào media/imports/ rồi nhập trong TÁC VỤ NỀN (matching/data_jobs.py, như nút cào dữ liệu):
+    trả về 202 + trạng thái; app hỏi tiến độ qua GET /api/mod/data-jobs/.
     """
     from matching.excel_import import ExcelImportError, import_file
     f = request.FILES.get("file")
     if not f:
         return _bad("Chưa chọn file.")
     if f.size > MAX_IMPORT_BYTES:
-        return _bad("File lớn hơn 20 MB: dùng lệnh 'python manage.py import_excel' trên máy chủ.")
+        return _bad("File lớn hơn 50 MB: dùng lệnh 'python manage.py import_excel' trên máy chủ.")
     dry = str(request.data.get("dry_run", "1")).lower() not in ("0", "false", "no")
+    source = (request.data.get("source") or "").strip()
+    if not dry:
+        from matching import data_jobs
+        if not source:
+            return _bad("Cần đặt tên nguồn dữ liệu (VD: 'Danh sách liệt sĩ xã Hải Anh, 2026').")
+        path = data_jobs.save_upload(f)
+        started, st = data_jobs.start(request.user, "excel", {"path": str(path), "filename": f.name, "source": source,
+                                                              "sheet": request.data.get("sheet") or ""})
+        if not started:
+            return Response({**st, "detail": "Đang có một tác vụ cập nhật dữ liệu chạy, vui lòng đợi."},
+                            status=status.HTTP_409_CONFLICT)
+        return Response(st, status=status.HTTP_202_ACCEPTED)
     try:
         res = import_file(f.read(), f.name, request.data.get("source", ""), dry_run=dry,
                           sheet=request.data.get("sheet") or None)
     except ExcelImportError as e:
         return _bad(str(e))
-    if not dry:
-        AuditLog.objects.create(actor=request.user, action="excel_import", target_type="file", target_id=0,
-                                detail={"file": f.name, "source": request.data.get("source", ""), **res.sync})
     return Response({"dry_run": dry, **res.as_dict()})
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsAdmin])
+def data_jobs_view(request):
+    """Cập nhật dữ liệu nguồn (quản trị viên).
+
+    GET : trạng thái tác vụ gần nhất + mỗi nguồn (số bản ghi, lần cập nhật gần nhất).
+    POST {"kind": "nguoiduado"|"chinhsachquandoi", "max_pages"?: int}: cào lại nguồn rồi nhập tăng dần (chạy nền).
+    POST {"action": "cancel"}: dừng tác vụ đang chạy.
+    Nhập file Excel: POST /api/mod/import/ (dry_run=0) – cùng cơ chế tác vụ nền.
+    """
+    from matching import data_jobs
+    if request.method == "GET":
+        return Response(data_jobs.status())
+    if request.data.get("action") == "cancel":
+        return Response(data_jobs.cancel(request.user))
+    kind = request.data.get("kind", "")
+    if kind not in data_jobs.SOURCES:
+        return _bad("kind phải là nguoiduado hoặc chinhsachquandoi.")
+    try:
+        max_pages = int(request.data.get("max_pages") or 0) or None
+    except (TypeError, ValueError):
+        max_pages = None
+    started, st = data_jobs.start(request.user, kind, {"max_pages": max_pages})
+    if not started:
+        return Response({**st, "detail": "Đang có một tác vụ cập nhật dữ liệu chạy, vui lòng đợi."},
+                        status=status.HTTP_409_CONFLICT)
+    return Response(st, status=status.HTTP_202_ACCEPTED)
 
 
 # --- Kiểm duyệt --------------------------------------------------------------
@@ -236,6 +294,7 @@ class ModPostSerializer(PostSerializer):
     scam_keywords = serializers.CharField(read_only=True)
     author_email = serializers.EmailField(source="author.email", read_only=True)
     author_phone = serializers.SerializerMethodField()
+    image_readings = serializers.SerializerMethodField(help_text="Chữ / liệt sĩ DeepSeek đọc được từ ảnh của bài")
 
     class Meta(PostSerializer.Meta):
         exclude = ["search_text", "reviewed_by"]
@@ -243,6 +302,12 @@ class ModPostSerializer(PostSerializer):
 
     def get_author_phone(self, obj):
         return getattr(getattr(obj.author, "profile", None), "phone", "")
+
+    def get_image_readings(self, obj):
+        from matching.models import ImageReading
+        return [{"image_id": r.image_id, "kind": r.get_kind_display(), "useful": r.useful, "readable": r.readable,
+                 "note": r.note, "persons": r.persons, "text": r.text[:1500], "imported_records": r.imported_records}
+                for r in ImageReading.objects.filter(image__post=obj).order_by("image_id")]
 
 
 class ModPostViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
@@ -260,7 +325,10 @@ class ModPostViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
             qs = qs.filter(scam_flag=True)
         elif st != "all":
             qs = qs.filter(review_status=st)
-        return qs.order_by("created_at")  # bài chờ lâu nhất lên trước
+        qs = _date_range(qs, p)
+        if st == ReviewStatus.REJECTED:
+            return qs.order_by("-reviewed_at", "-pk")  # vừa trả về lên trước
+        return qs.order_by("created_at", "pk")  # bài chờ lâu nhất lên trước
 
     @action(detail=True, methods=["post"])
     def review(self, request, pk=None):
@@ -270,6 +338,8 @@ class ModPostViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
             return _bad("action phải là approve hoặc reject.")
         if act == "reject" and not note:
             return _bad("Cần ghi lý do từ chối để người đăng sửa lại.")
+        if act == "reject" and post.review_status == ReviewStatus.REJECTED:
+            return _bad("Bài đã được trả về và người đăng đã nhận lý do. Đang chờ người đăng sửa.")
         post.review_status = ReviewStatus.APPROVED if act == "approve" else ReviewStatus.REJECTED
         post.reviewed_by, post.reviewed_at, post.review_note = request.user, timezone.now(), note
         post.save()
@@ -279,8 +349,24 @@ class ModPostViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
                    f"“{post.title[:120]}” đã hiển thị công khai và được đưa vào tìm kiếm, so khớp.", post_id=post.pk)
         else:
             notify(post.author, Notification.Kind.SYSTEM, "Bài của bạn cần chỉnh sửa",
-                   f"Lý do: {note}", post_id=post.pk)
+                   f"“{post.title[:100]}”. Lý do: {note}. Sửa bài xong, bài sẽ được duyệt lại.", post_id=post.pk)
         return Response(self.get_serializer(post).data)
+
+    @action(detail=True, methods=["post"], url_path="delete")
+    def remove(self, request, pk=None):
+        """Xóa hẳn bài (bài rác, bài thử, bài trả về mà người đăng bỏ không sửa). Cần lý do; người đăng được báo."""
+        post = self.get_object()
+        note = (request.data.get("note") or "").strip()[:500]
+        if not note:
+            return _bad("Cần ghi lý do xóa.")
+        if post.review_status == ReviewStatus.APPROVED and not IsAdmin().has_permission(request, self):
+            return _bad("Bài đã duyệt đang hiển thị công khai: chỉ quản trị viên được xóa (kiểm duyệt viên dùng Ẩn).")
+        title, author = post.title, post.author
+        log_action(request.user, "post_delete", post, note=note, title=title[:200])
+        post.delete()
+        if author.is_active:
+            notify(author, Notification.Kind.SYSTEM, "Bài của bạn đã bị xóa", f"“{title[:100]}”. Lý do: {note}")
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class ModMatchListSerializer(serializers.ModelSerializer):
@@ -326,7 +412,7 @@ class ModMatchViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets
             qs = qs.filter(item_a__kind="record", item_b__kind="record")
         elif kind == "posts":
             qs = qs.exclude(item_a__kind="record", item_b__kind="record")
-        return qs.order_by("-score")
+        return _date_range(qs, self.request.query_params, "updated_at").order_by("-score", "pk")
 
     def retrieve(self, request, *args, **kwargs):
         pair = self.get_object()
@@ -395,7 +481,8 @@ class ModReportViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     def get_queryset(self):
         st = self.request.query_params.get("status", Report.Status.OPEN)
         qs = Report.objects.select_related("reporter__profile", "post", "comment")
-        return (qs if st == "all" else qs.filter(status=st)).order_by("created_at")
+        qs = _date_range(qs if st == "all" else qs.filter(status=st), self.request.query_params)
+        return qs.order_by("created_at", "pk")
 
     @action(detail=True, methods=["post"])
     def resolve(self, request, pk=None):
@@ -447,6 +534,7 @@ class ModContactRequestSerializer(serializers.ModelSerializer):
             p = obj.post
             prof = getattr(p.author, "profile", None)
             return {"type": "post", "id": p.pk, "title": p.title, "external_url": p.external_url,
+                    "external": bool(p.external_source),
                     "owner": {"name": getattr(prof, "display_name", ""), "email": p.author.email,
                               "phone": getattr(prof, "phone", ""), "contact": p.contact_info}}
         r = obj.record
@@ -467,7 +555,8 @@ class ModContactRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
         if self.action != "list":
             return qs
         st = self.request.query_params.get("status", ContactRequest.Status.WAITING_MOD)
-        return (qs if st == "all" else qs.filter(status=st)).order_by("created_at")
+        qs = _date_range(qs if st == "all" else qs.filter(status=st), self.request.query_params)
+        return qs.order_by("created_at", "pk")
 
     @action(detail=True, methods=["post"])
     def act(self, request, pk=None):

@@ -6,6 +6,7 @@ import vn.timmolietsi.app.data.remote.HttpClient
 import vn.timmolietsi.app.data.repository.AdminRepositoryImpl
 import vn.timmolietsi.app.data.repository.AuthRepositoryImpl
 import vn.timmolietsi.app.data.repository.ContactRepositoryImpl
+import vn.timmolietsi.app.data.repository.DataRepositoryImpl
 import vn.timmolietsi.app.data.repository.QuickPostRepositoryImpl
 import vn.timmolietsi.app.data.repository.ConfigRepositoryImpl
 import vn.timmolietsi.app.data.repository.ModerationRepositoryImpl
@@ -16,6 +17,7 @@ import vn.timmolietsi.app.domain.repository.AdminRepository
 import vn.timmolietsi.app.domain.repository.AuthRepository
 import vn.timmolietsi.app.domain.repository.ConfigRepository
 import vn.timmolietsi.app.domain.repository.ContactRepository
+import vn.timmolietsi.app.domain.repository.DataRepository
 import vn.timmolietsi.app.domain.repository.QuickPostRepository
 import vn.timmolietsi.app.domain.repository.ModerationRepository
 import vn.timmolietsi.app.domain.repository.NotificationRepository
@@ -49,6 +51,7 @@ class AppContainer(context: Context) {
     val configRepository: ConfigRepository = ConfigRepositoryImpl(http)
     val quickPostRepository: QuickPostRepository = QuickPostRepositoryImpl(http)
     val contactRepository: ContactRepository = ContactRepositoryImpl(http)
+    val dataRepository: DataRepository = DataRepositoryImpl(http)
 
     val login = LoginUseCase(authRepository)
     val register = RegisterUseCase(authRepository)

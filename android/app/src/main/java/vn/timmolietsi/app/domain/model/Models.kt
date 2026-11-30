@@ -93,6 +93,8 @@ data class Post(
     /** Bài nhập từ nguồn ngoài (VD nhóm Facebook) */
     val externalSource: String = "",
     val externalUrl: String = "",
+    /** Lúc kiểm duyệt duyệt / trả về bài (người đăng nhận thông báo ngay lúc đó) */
+    val reviewedAt: String = "",
 ) {
     val statusLabel get() = when (status) { "resolved" -> "Đã tìm thấy"; "hidden" -> "Đã ẩn"; else -> "Đang mở" }
 }
@@ -194,6 +196,8 @@ data class AppNotification(
     val id: Long, val kind: String, val title: String, val body: String, val isRead: Boolean,
     val postId: Long?, val matchId: Long?, val forReview: Boolean, val createdAt: String,
     val contactRequestId: Long? = null,
+    /** Thông báo việc cho kiểm duyệt: mở thẳng tab này của màn Kiểm duyệt (VD "contacts") */
+    val modTab: String = "",
 )
 
 /** Kết quả khớp đã gửi cho người dùng (không có liên hệ của bên kia). */
@@ -212,6 +216,8 @@ data class MyMatch(
     /** owner | external | provider | none: "none" = bên kia là dữ liệu mộ, không có ai để kết nối. */
     val otherContactMode: String = "owner",
     val nextSteps: List<String> = emptyList(),
+    /** Bên kia là dữ liệu sưu tầm: link bài/trang gốc để tự liên hệ (luật D11) */
+    val otherUrl: String = "",
 )
 
 // ---------------- Kiểm duyệt & quản trị ----------------
@@ -224,6 +230,8 @@ data class ModerationSummary(
     val openReports: Int = 0,
     val flaggedPosts: Int = 0,
     val unverifiedRecords: Int = 0,
+    /** Yêu cầu liên hệ từ tìm kiếm đang chờ kiểm duyệt chuyển */
+    val contactWaiting: Int = 0,
 )
 
 /** Cấu hình do máy chủ quyết định: đổi được sau khi phát hành mà không cần ra bản app mới. */

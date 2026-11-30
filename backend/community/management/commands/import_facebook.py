@@ -21,6 +21,7 @@ from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
+from community.contact import clean_fb_url
 from community.models import Post, PostImage, Profile, ProviderRole, ReviewStatus
 from matching.extract import rule_extract
 from matching.normalize import norm, redact_pii
@@ -128,7 +129,9 @@ class Command(BaseCommand):
                     birth_year=ent.get("birth_year"), death_year=ent.get("death_year"),
                     hometown_province=(ent.get("hometown") or "")[:100],
                     cemetery=(ent.get("cemetery") or "")[:200],
-                    external_source=source, external_ref=r["MaBai"], external_url=(r.get("LinkBai") or "")[:500],
+                    external_source=source, external_ref=r["MaBai"],
+                    # Link bài gọn (bỏ mã theo dõi); crawler không lấy được link bài thì dùng link nhóm
+                    external_url=clean_fb_url(r.get("LinkBai") or "", r.get("NhomID") or "")[:500],
                 )
                 post.save()
                 # Ghi đè created_at không cần: thứ tự nhập = thứ tự mới nhất trên nhóm

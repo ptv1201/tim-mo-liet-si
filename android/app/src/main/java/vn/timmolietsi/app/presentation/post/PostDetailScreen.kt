@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -47,6 +48,7 @@ import vn.timmolietsi.app.presentation.common.ConfirmDialog
 import vn.timmolietsi.app.presentation.common.ErrorText
 import vn.timmolietsi.app.presentation.common.Field
 import vn.timmolietsi.app.presentation.common.FlagBadge
+import vn.timmolietsi.app.presentation.common.ImageViewer
 import vn.timmolietsi.app.presentation.common.Loading
 import vn.timmolietsi.app.presentation.common.ReasonDialog
 import vn.timmolietsi.app.presentation.common.RemoteImage
@@ -58,7 +60,7 @@ import vn.timmolietsi.app.presentation.common.rememberToaster
 
 @Composable
 fun PostDetailScreen(id: Long, back: () -> Unit, edit: () -> Unit) {
-    val vm = appViewModel(key = "post-$id") { PostDetailViewModel(it.postRepository) }
+    val vm = appViewModel(key = "post-$id") { PostDetailViewModel(it.postRepository, it.moderationRepository, it.currentUser) }
     val s by vm.state.collectAsStateWithLifecycle()
     val toast = rememberToaster()
     val context = LocalContext.current
@@ -66,8 +68,11 @@ fun PostDetailScreen(id: Long, back: () -> Unit, edit: () -> Unit) {
     var reportComment by remember { mutableStateOf<Comment?>(null) }
     var confirmBlock by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var modDelete by remember { mutableStateOf(false) }
+    var viewing by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(id) { vm.onAction(PostDetailAction.Load(id)) }
+    viewing?.let { start -> s.post?.let { ImageViewer(it.images, start) { viewing = null } } }
     CollectEffects(vm.effects) {
         when (it) {
             is PostDetailEffect.Toast -> toast(it.msg)
@@ -98,7 +103,9 @@ fun PostDetailScreen(id: Long, back: () -> Unit, edit: () -> Unit) {
                 if (p.reviewStatus != ReviewStatus.APPROVED) {
                     val msg = if (p.reviewStatus == ReviewStatus.PENDING)
                         "Bài đang chờ kiểm duyệt: chỉ bạn thấy bài này cho đến khi được duyệt."
-                    else "Bài cần chỉnh sửa: ${p.reviewNote}"
+                    else if (p.isOwner) "Bài bị trả về để sửa. Lý do: ${p.reviewNote}\nBấm \"Sửa\" ở góc trên, sửa xong bài " +
+                        "tự quay lại hàng chờ duyệt. Không muốn sửa thì bấm \"Xóa bài\"."
+                    else "Bài đã trả về cho người đăng sửa. Lý do: ${p.reviewNote}"
                     Text(msg, color = Color(0xFF7A4100), style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 12.dp).fillMaxWidth()
                             .background(Color(0xFFFFF4E5), RoundedCornerShape(8.dp)).padding(10.dp))
@@ -141,8 +148,14 @@ fun PostDetailScreen(id: Long, back: () -> Unit, edit: () -> Unit) {
                     Field("Di vật", p.relics)
                     Field("Lời kể vị trí chôn cất", p.burialStory)
                 }
-                p.images.forEach { url ->
-                    Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) { RemoteImage(url, Modifier.fillMaxWidth().height(220.dp)) }
+                if (p.images.isNotEmpty()) {
+                    SectionTitle("Ảnh (${p.images.size}) – chạm vào ảnh để xem nguyên ảnh, phóng to")
+                }
+                p.images.forEachIndexed { i, url ->
+                    Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                        // Hiện trọn ảnh (không cắt), cao tối đa 420dp; chạm để xem toàn màn hình
+                        RemoteImage(url, Modifier.fillMaxWidth().heightIn(max = 420.dp), onClick = { viewing = i })
+                    }
                 }
                 ScamWarning()
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -153,7 +166,10 @@ fun PostDetailScreen(id: Long, back: () -> Unit, edit: () -> Unit) {
                         if (p.status == "active") OutlinedButton(onClick = { vm.onAction(PostDetailAction.MarkResolved) }) { Text("Đã tìm thấy") }
                         TextButton(onClick = { confirmDelete = true }) { Text("Xóa bài", color = MaterialTheme.colorScheme.error) }
                     } else {
-                        if (p.reviewStatus == ReviewStatus.APPROVED) {
+                        if (p.externalSource.isNotBlank()) {
+                            // Bài nhập từ nhóm Facebook: liên hệ người đăng ngay trên bài gốc (luật D11)
+                            vn.timmolietsi.app.presentation.contact.OriginalLinkButton(p.externalUrl, filled = true)
+                        } else if (p.reviewStatus == ReviewStatus.APPROVED) {
                             vn.timmolietsi.app.presentation.contact.ContactButton(
                                 vn.timmolietsi.app.domain.model.ContactTarget(
                                     vn.timmolietsi.app.domain.model.ContactTargetType.POST, p.id, p.title),
@@ -161,6 +177,13 @@ fun PostDetailScreen(id: Long, back: () -> Unit, edit: () -> Unit) {
                         }
                         OutlinedButton(onClick = { reportPost = true }) { Text("Báo cáo") }
                         TextButton(onClick = { confirmBlock = true }) { Text("Chặn người đăng") }
+                    }
+                }
+                if (s.canModDelete) {
+                    // Dòng riêng, không nằm trong hàng cuộn ngang để luôn thấy đủ nút
+                    OutlinedButton(onClick = { modDelete = true }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                        Text("🗑 Xóa bài (quyền ${if (s.role.canAdminister) "quản trị viên" else "kiểm duyệt viên"})",
+                            color = MaterialTheme.colorScheme.error)
                     }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
@@ -195,6 +218,12 @@ fun PostDetailScreen(id: Long, back: () -> Unit, edit: () -> Unit) {
         }
         if (confirmBlock) ConfirmDialog("Chặn ${p.author.name}?", "Bạn sẽ không thấy bài và bình luận của người này nữa.", "Chặn",
             { confirmBlock = false }) { confirmBlock = false; vm.onAction(PostDetailAction.BlockAuthor(p.author.id)) }
+        if (modDelete) ReasonDialog("Xóa hẳn bài “${p.title.take(50)}”?",
+            "Không khôi phục được; bài, ảnh, bình luận và các cặp khớp của bài bị xóa. Người đăng nhận lý do.",
+            confirm = "Xóa bài", onDismiss = { modDelete = false }) { note ->
+            modDelete = false
+            vm.onAction(PostDetailAction.ModDelete(note))
+        }
         if (confirmDelete) ConfirmDialog("Xóa bài?", "Bài và toàn bộ bình luận sẽ bị xóa vĩnh viễn.", "Xóa",
             { confirmDelete = false }) { confirmDelete = false; vm.onAction(PostDetailAction.Delete) }
     }

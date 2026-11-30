@@ -2,7 +2,11 @@ package vn.timmolietsi.app.presentation.post
 
 import vn.timmolietsi.app.domain.model.Comment
 import vn.timmolietsi.app.domain.model.Post
+import vn.timmolietsi.app.domain.model.ReviewStatus
+import vn.timmolietsi.app.domain.model.SystemRole
+import vn.timmolietsi.app.domain.repository.ModerationRepository
 import vn.timmolietsi.app.domain.repository.PostRepository
+import vn.timmolietsi.app.domain.usecase.GetCurrentUserUseCase
 import vn.timmolietsi.app.presentation.common.MviViewModel
 
 data class PostDetailState(
@@ -12,7 +16,12 @@ data class PostDetailState(
     val replyTo: Comment? = null,
     val error: String? = null,
     val sending: Boolean = false,
-)
+    val role: SystemRole = SystemRole.USER,
+) {
+    /** Quản trị viên xóa được mọi bài; kiểm duyệt viên chỉ bài chưa duyệt / đã trả về (bài công khai thì Ẩn). */
+    val canModDelete get() = post?.let { p -> !p.isOwner &&
+        (role.canAdminister || (role.canModerate && p.reviewStatus != ReviewStatus.APPROVED)) } ?: false
+}
 
 sealed interface PostDetailAction {
     data class Load(val id: Long) : PostDetailAction
@@ -24,6 +33,8 @@ sealed interface PostDetailAction {
     data class BlockAuthor(val userId: Long) : PostDetailAction
     data object MarkResolved : PostDetailAction
     data object Delete : PostDetailAction
+    /** Quản trị / kiểm duyệt xóa bài của người khác, kèm lý do gửi người đăng */
+    data class ModDelete(val note: String) : PostDetailAction
     data class UploadImage(val bytes: ByteArray, val mime: String) : PostDetailAction
 }
 
@@ -32,7 +43,11 @@ sealed interface PostDetailEffect {
     data object Close : PostDetailEffect
 }
 
-class PostDetailViewModel(private val posts: PostRepository) :
+class PostDetailViewModel(
+    private val posts: PostRepository,
+    private val moderation: ModerationRepository? = null,
+    private val currentUser: GetCurrentUserUseCase? = null,
+) :
     MviViewModel<PostDetailState, PostDetailAction, PostDetailEffect>(PostDetailState()) {
 
     private var postId = 0L
@@ -69,6 +84,11 @@ class PostDetailViewModel(private val posts: PostRepository) :
                 emit(PostDetailEffect.Toast("Đã đánh dấu đã tìm thấy."))
             }
             PostDetailAction.Delete -> launch(toastError) { posts.delete(postId); emit(PostDetailEffect.Close) }
+            is PostDetailAction.ModDelete -> launch(toastError) {
+                moderation?.deletePost(postId, action.note)
+                emit(PostDetailEffect.Toast("Đã xóa bài. Người đăng được báo lý do."))
+                emit(PostDetailEffect.Close)
+            }
             is PostDetailAction.UploadImage -> {
                 if (action.bytes.size > 8_000_000) { emit(PostDetailEffect.Toast("Ảnh quá lớn (tối đa 8MB).")); return }
                 launch(toastError) {
@@ -84,5 +104,6 @@ class PostDetailViewModel(private val posts: PostRepository) :
         val p = posts.post(postId)
         val list = posts.comments(postId)
         setState { copy(post = p, comments = list, error = null) }
+        currentUser?.let { cu -> runCatching { cu().systemRole }.getOrNull()?.let { r -> setState { copy(role = r) } } }
     }
 }

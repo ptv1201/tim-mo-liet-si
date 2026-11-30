@@ -65,8 +65,8 @@ def notify(user, kind: str, title: str, body: str = "", actor=None, **data) -> N
     return n
 
 
-def notify_moderators_new_post(post) -> int:
-    """Báo cho kiểm duyệt viên có bài mới chờ duyệt (kiểm duyệt trước khi vào kho tìm kiếm)."""
+def notify_moderators_new_post(post, title: str = "Bài mới chờ kiểm duyệt") -> int:
+    """Báo cho kiểm duyệt viên có bài mới (hoặc vừa sửa) chờ duyệt (kiểm duyệt trước khi vào kho tìm kiếm)."""
     from django.contrib.auth import get_user_model
     from django.db.models import Q
 
@@ -79,7 +79,7 @@ def notify_moderators_new_post(post) -> int:
     for m in mods:
         if m.pk == post.author_id:
             continue
-        notify(m, Notification.Kind.SYSTEM, "Bài mới chờ kiểm duyệt", post.title[:150],
+        notify(m, Notification.Kind.SYSTEM, title, post.title[:150],
                post_id=post.pk, review=True)
         n += 1
     return n

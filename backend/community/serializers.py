@@ -97,7 +97,7 @@ class PostSerializer(serializers.ModelSerializer):
     images = PostImageSerializer(many=True, read_only=True)
     comment_count = serializers.IntegerField(read_only=True)
     is_owner = serializers.SerializerMethodField()
-    contact_mode = serializers.SerializerMethodField(help_text="owner | external (luật D11)")
+    contact_mode = serializers.SerializerMethodField(help_text="owner | link | none (luật D11)")
 
     class Meta:
         model = Post
@@ -148,7 +148,7 @@ class MyMatchSerializer(serializers.ModelSerializer):
     my_post = serializers.SerializerMethodField()
     other = serializers.SerializerMethodField()
     my_consent = serializers.SerializerMethodField()
-    other_contact_mode = serializers.SerializerMethodField(help_text="owner | external | provider | none")
+    other_contact_mode = serializers.SerializerMethodField(help_text="owner | link | none (luật D11)")
     next_steps = serializers.SerializerMethodField()
 
     class Meta:
@@ -172,10 +172,10 @@ class MyMatchSerializer(serializers.ModelSerializer):
         if other.post_id:
             p = other.post
             return {"type": "post", "id": p.pk, "title": p.title, "martyr_name": p.martyr_name,
-                    "cemetery": p.cemetery, "grave_location": p.grave_location}
+                    "cemetery": p.cemetery, "grave_location": p.grave_location, "url": p.external_url}
         r = other.record
-        return {"type": "record", "martyr_name": r.full_name, "cemetery": r.cemetery,
-                "grave_location": r.grave_location, "source": r.source, "hometown": r.hometown}
+        return {"type": "record", "id": r.pk, "martyr_name": r.full_name, "cemetery": r.cemetery,
+                "grave_location": r.grave_location, "source": r.source, "hometown": r.hometown, "url": r.source_url}
 
     def get_my_consent(self, obj):
         return self._sides(obj)[2]
@@ -198,11 +198,18 @@ class ContactRequestSerializer(serializers.ModelSerializer):
     target = serializers.SerializerMethodField()
     requester_name = serializers.SerializerMethodField()
     direction = serializers.SerializerMethodField(help_text="sent | received")
+    shared_contact = serializers.SerializerMethodField(help_text="Liên hệ bên kia, chỉ có sau khi kiểm duyệt chuyển")
 
     class Meta:
         model = ContactRequest
         fields = ["id", "kind", "kind_label", "status", "status_label", "message", "relation", "target",
-                  "requester_name", "direction", "created_at", "owner_responded_at", "handled_at", "mod_note"]
+                  "requester_name", "direction", "created_at", "owner_responded_at", "handled_at", "mod_note",
+                  "shared_contact"]
+
+    def get_shared_contact(self, obj):
+        from .contact import shared_contact
+        req = self.context.get("request")
+        return shared_contact(obj, req.user) if req and req.user.is_authenticated else ""
 
     def get_target(self, obj):
         if obj.post_id:

@@ -4,7 +4,7 @@ from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, mixins, permissions, status, viewsets
 from rest_framework.authtoken.models import Token
-from rest_framework.decorators import action, api_view, permission_classes, throttle_classes
+from rest_framework.decorators import action, api_view, authentication_classes, permission_classes, throttle_classes
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
@@ -45,6 +45,7 @@ def _blocked_ids(user):
 
 # --- Tài khoản ---------------------------------------------------------------
 @api_view(["POST"])
+@authentication_classes([])  # bỏ qua token cũ app còn giữ (tài khoản đã xóa) thay vì báo 401 "Invalid token"
 @permission_classes([permissions.AllowAny])
 def register(request):
     s = RegisterSerializer(data=request.data)
@@ -59,6 +60,7 @@ class LoginThrottle(AnonRateThrottle):
 
 
 @api_view(["POST"])
+@authentication_classes([])  # token cũ / không hợp lệ không được chặn việc đăng nhập lại
 @permission_classes([permissions.AllowAny])
 @throttle_classes([LoginThrottle])
 def login(request):
@@ -133,7 +135,12 @@ class PostViewSet(viewsets.ModelViewSet):
     def perform_update(self, serializer):
         # Sửa nội dung bài đã duyệt thì phải duyệt lại trước khi hiện công khai
         if settings.POST_PREMODERATION and not is_moderator(self.request.user):
-            serializer.save(review_status=ReviewStatus.PENDING)
+            before = serializer.instance.review_status
+            post = serializer.save(review_status=ReviewStatus.PENDING)
+            if before != ReviewStatus.PENDING:  # bài bị trả về (hoặc đã duyệt) vừa được sửa: vào lại hàng chờ
+                notify_moderators_new_post(
+                    post, "Bài đã sửa theo góp ý, chờ duyệt lại" if before == ReviewStatus.REJECTED
+                    else "Bài đã duyệt vừa được sửa, chờ duyệt lại")
         else:
             serializer.save()
 
@@ -251,12 +258,19 @@ def block_user(request, user_id):
 
 
 # --- Thông báo & cặp khớp ----------------------------------------------------
-class NotificationViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
+class NotificationViewSet(mixins.ListModelMixin, mixins.DestroyModelMixin, viewsets.GenericViewSet):
+    """DELETE /api/notifications/{id}/ xóa một thông báo; POST /api/notifications/clear_read/ xóa mọi thông báo
+    đã đọc. Chỉ xóa thông báo của chính mình (queryset lọc theo người dùng)."""
     serializer_class = NotificationSerializer
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
         return Notification.objects.filter(user=self.request.user)
+
+    @action(detail=False, methods=["post"])
+    def clear_read(self, request):
+        n, _ = self.get_queryset().filter(read_at__isnull=False).delete()
+        return Response({"deleted": n})
 
     @action(detail=True, methods=["post"])
     def read(self, request, pk=None):

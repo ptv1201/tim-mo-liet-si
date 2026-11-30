@@ -89,6 +89,43 @@ class HttpClient(private val session: SessionStore) {
         }
     }
 
+    /** Gửi form multipart gồm các trường chữ + một file, trả về nội dung phản hồi (VD tải file Excel để nhập). */
+    suspend fun uploadForm(
+        path: String, fields: Map<String, String>, fileField: String, bytes: ByteArray, mime: String, fileName: String,
+    ): String = withContext(Dispatchers.IO) {
+        val boundary = "----timmo" + System.currentTimeMillis()
+        val conn = URL(baseUrl + path).openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = "POST"
+            conn.doOutput = true
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 120_000  // đọc thử file lớn có thể mất vài chục giây
+            conn.setRequestProperty("Accept", "application/json")
+            session.token?.let { conn.setRequestProperty("Authorization", "Token $it") }
+            conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+            conn.outputStream.use { out ->
+                fields.forEach { (k, v) ->
+                    out.write("--$boundary\r\nContent-Disposition: form-data; name=\"$k\"\r\n\r\n$v\r\n".toByteArray(Charsets.UTF_8))
+                }
+                out.write(("--$boundary\r\nContent-Disposition: form-data; name=\"$fileField\"; filename=\"$fileName\"\r\n" +
+                    "Content-Type: $mime\r\n\r\n").toByteArray(Charsets.UTF_8))
+                out.write(bytes)
+                out.write("\r\n--$boundary--\r\n".toByteArray())
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+            if (code !in 200..299) throw toError(text, code)
+            text
+        } catch (e: DomainException) {
+            throw e
+        } catch (e: IOException) {
+            throw DomainException("Tải file thất bại. Kiểm tra mạng và thử lại.", DomainException.Kind.NETWORK)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     suspend fun bytes(url: String): ByteArray = withContext(Dispatchers.IO) {
         val full = if (url.startsWith("http")) url else baseUrl.substringBefore("/api/") + url
         (URL(full).openConnection() as HttpURLConnection).run {
@@ -105,6 +142,11 @@ class HttpClient(private val session: SessionStore) {
             403 -> DomainException.Kind.FORBIDDEN
             400 -> DomainException.Kind.VALIDATION
             else -> DomainException.Kind.SERVER
+        }
+        if (code == 401) {
+            // Token không còn hợp lệ (tài khoản bị xóa/khóa, đã đăng xuất ở nơi khác): xóa để các lần gọi sau,
+            // kể cả đăng nhập lại, không gửi kèm token hỏng nữa.
+            session.token = null
         }
         if (code == 401) return DomainException("Phiên đăng nhập đã hết hạn hoặc tài khoản bị khóa. Vui lòng đăng nhập lại.", kind)
         if (code == 429) return DomainException("Bạn thao tác quá nhanh, vui lòng thử lại sau ít phút.", kind)

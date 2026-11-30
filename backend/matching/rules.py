@@ -349,18 +349,35 @@ RULES: dict[str, dict] = {
         "kind": "phap_ly", "where": "community/contact.py",
     },
     "D11": {
-        "title": "Liên hệ theo loại nguồn: dữ liệu admin nhập không có \"bên B\" để hỏi",
-        "effect": "Bài có tài khoản: hỏi người đăng trong app. Bài nhập từ Facebook: kiểm duyệt nhắn tác giả qua link gốc. "
-                  "Bản ghi có SĐT người cung cấp: kiểm duyệt gọi hỏi, phải xác nhận ĐỒNG Ý mới được chuyển số. "
-                  "Bản ghi không có ai (danh sách mộ, nguoiduado): không có nút liên hệ; app hiện hướng dẫn bước tiếp "
-                  "theo (nghĩa trang, UBND xã, Sở Nội vụ, giấy tờ, ADN) và nút \"Nhờ hỗ trợ xác minh\".",
-        "reason": "~98% bản ghi (583.582 mộ Excel + 7.183 nguoiduado) không có người cung cấp để liên lạc; nút \"liên hệ\" "
-                  "sẽ hứa điều hệ thống không làm được. Số điện thoại cựu chiến binh khai cho cơ quan nhà nước không có "
-                  "nghĩa là họ đồng ý cho người lạ gọi.",
+        "title": "Liên hệ theo loại nguồn: dữ liệu sưu tầm chỉ để link bài gốc",
+        "effect": "Chỉ BÀI NGƯỜI DÙNG ĐĂNG TRONG APP có nút \"Liên hệ\": người đăng đồng ý → kiểm duyệt chuyển liên lạc "
+                  "cho hai bên. Dữ liệu sưu tầm (bản ghi nguoiduado, chinhsachquandoi, bài nhập từ nhóm Facebook, danh "
+                  "sách đọc từ ảnh) KHÔNG có nút liên hệ: app đưa nút mở bài/trang gốc để người tìm tự liên hệ ở đó "
+                  "(bài Facebook thiếu link bài thì mở trang nhóm). Danh sách mộ Excel không có link: app hiện hướng "
+                  "dẫn bước tiếp theo (nghĩa trang, UBND xã, Sở Nội vụ, giấy tờ, ADN).",
+        "reason": "Dữ liệu sưu tầm không có người trong app để hỏi ý kiến. Thử nghiệm luồng \"kiểm duyệt nhắn tác giả "
+                  "Facebook / gọi cựu chiến binh rồi chuyển số\" cho thấy chỉ cần link bài gốc: người tìm liên hệ trực "
+                  "tiếp với người đăng ở nơi họ đã công khai, kiểm duyệt viên không phải làm trung gian. Số điện thoại "
+                  "cựu chiến binh khai cho cơ quan nhà nước không có nghĩa là họ đồng ý cho người lạ gọi, nên app "
+                  "không chuyển số này.",
         "basis": [ND_13 + " — Điều 11 (sự đồng ý)", LUAT_BVDLCN,
                   "Chính quyền địa phương 2 cấp (tỉnh, xã) từ 01/07/2025; mảng người có công chuyển về Bộ/Sở Nội vụ",
                   "Dữ liệu: 5.178/9.694 bản ghi chinhsachquandoi có SĐT người cung cấp; 0 bản ghi Excel/nguoiduado có"],
         "kind": "phap_ly", "where": "community/contact.py; matching/services.py::give_consent, mark_contact_shared",
+    },
+    "D12": {
+        "title": "Đọc ảnh bài đăng bằng AI: chỉ dùng ảnh đọc rõ, có thông tin liệt sĩ",
+        "effect": "DeepSeek đọc từng ảnh một lần: phân loại (giấy báo tử, lý lịch, bia mộ, danh sách…), bỏ ảnh mờ "
+                  "hoặc không có thông tin. Bài CUNG CẤP / bài có tiêu đề \"danh sách\": mỗi liệt sĩ đọc được thành "
+                  "bản ghi nguồn cộng đồng, CHƯA XÁC MINH. Bài TÌM MỘ: chỉ bổ sung ô trống bằng giấy tờ của người "
+                  "trùng tên với bài, và chỉ các trường mà các giấy tờ thống nhất. Bỏ người chỉ có một chữ tên "
+                  "hoặc chỉ có tên.",
+        "reason": "Nhiều bài chỉ có ảnh (giấy báo tử, ảnh bia mộ, danh sách nghĩa trang); bộ luật chữ không đọc "
+                  "được. Máy có thể đọc sai nên dữ liệu từ ảnh luôn gắn nhãn chưa xác minh, người duyệt xem được "
+                  "chữ máy đọc cạnh ảnh gốc.",
+        "basis": [ND_13 + " — ảnh gửi nguyên vẹn sang dịch vụ AI bên ngoài, cần nêu trong chính sách dữ liệu",
+                  "Thử trên 9 ảnh thật: 9/9 đọc được; giấy tờ của hai người khác nhau trong cùng bài được tách riêng"],
+        "kind": "nghiep_vu", "where": "matching/image_reader.py",
     },
 }
 

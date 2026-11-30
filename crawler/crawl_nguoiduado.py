@@ -252,7 +252,7 @@ def crawl_unit(driver, wait, url: str, writer, f, seen: set[str], have: int,
     return added
 
 
-def crawl(url: str, out: Path, max_pages: int | None, delay: float, show: bool) -> int:
+def crawl(url: str, out: Path, max_pages: int | None, delay: float, show: bool, refresh: bool = False) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     seen, per_unit, last_page = load_existing(out)
     new_file = not out.exists() or out.stat().st_size == 0
@@ -273,7 +273,9 @@ def crawl(url: str, out: Path, max_pages: int | None, delay: float, show: bool) 
             for i, u in enumerate(units, 1):
                 print(f"[{i}/{len(units)}] {u['name'] or u['url']}", flush=True)
                 # Tiếp tục từ trang lớn nhất đã lấy của đơn vị này (đọc lại trang đó cho chắc)
-                progress = {"page": last_page.get(u["id"], 1)}
+                # --refresh (nút "Cập nhật nguoiduado" của admin): đơn vị có thêm liệt sĩ thì đọc lại từ trang 1,
+                # vì bản ghi mới có thể được chèn vào giữa danh sách; ID đã có vẫn được bỏ qua.
+                progress = {"page": 1 if refresh else last_page.get(u["id"], 1)}
                 have = per_unit.get(u["id"], 0)
                 for attempt in range(1, 6):  # mạng chập chờn: thử lại từ trang đang dở
                     try:
@@ -298,6 +300,8 @@ def main():
     p.add_argument("--max-pages", type=int, default=None, help="Chỉ lấy N trang đầu của mỗi đơn vị (để thử)")
     p.add_argument("--delay", type=float, default=1.5, help="Số giây nghỉ giữa hai trang")
     p.add_argument("--show", action="store_true", help="Hiện cửa sổ trình duyệt thay vì chạy ẩn")
+    p.add_argument("--refresh", action="store_true",
+                   help="Cập nhật: đơn vị có thêm liệt sĩ thì đọc lại từ trang 1 (bỏ qua ID đã có)")
     args = p.parse_args()
 
     for stream in (sys.stdout, sys.stderr):  # console Windows in được tiếng Việt
@@ -308,8 +312,8 @@ def main():
         args.out = Path(__file__).resolve().parent.parent / "crawl_data" / name
 
     t0 = time.time()
-    added = crawl(args.url, args.out, args.max_pages, args.delay, args.show)
-    print(f"Xong: thêm {added} bản ghi vào {args.out} sau {time.time() - t0:.0f} giây.")
+    added = crawl(args.url, args.out, args.max_pages, args.delay, args.show, args.refresh)
+    print(f"KẾT QUẢ: thêm {added} bản ghi vào {args.out} sau {time.time() - t0:.0f} giây.", flush=True)
 
 
 if __name__ == "__main__":

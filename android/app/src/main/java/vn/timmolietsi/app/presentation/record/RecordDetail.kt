@@ -131,18 +131,10 @@ fun RecordDetailScreen(id: Long, back: () -> Unit) {
                     }
                 }
             }
-            if (!s.canModerate) {
-                val target = vn.timmolietsi.app.domain.model.ContactTarget(
-                    vn.timmolietsi.app.domain.model.ContactTargetType.RECORD, r.id, r.fullName)
-                if (r.contactMode == "provider") {
-                    vn.timmolietsi.app.presentation.contact.ContactButton(target)
-                } else {
-                    vn.timmolietsi.app.presentation.contact.NextStepsCard(r.nextSteps)
-                    vn.timmolietsi.app.presentation.contact.ContactButton(target, verify = true)
-                }
-            }
+            // Dữ liệu sưu tầm: không có yêu cầu liên hệ (luật D11). Mở trang gốc để liên hệ trực tiếp ở đó.
+            vn.timmolietsi.app.presentation.contact.OriginalLinkButton(r.sourceUrl, filled = true)
+            if (!s.canModerate) vn.timmolietsi.app.presentation.contact.NextStepsCard(r.nextSteps)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (r.sourceUrl.isNotBlank()) OutlinedButton(onClick = { uri.openUri(r.sourceUrl) }) { Text("Mở trang gốc") }
                 TextButton(onClick = { vm.onAction(RecordAction.ToggleOriginal) }) {
                     Text(if (s.showOriginal) "Ẩn nội dung gốc" else "Xem nội dung gốc")
                 }

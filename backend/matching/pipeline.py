@@ -217,8 +217,24 @@ def upsert_item_for_post(post: Post) -> MatchItem:
         if not provinces:
             provinces = set(ce.get("provinces", []))
 
+    # Bổ sung từ ảnh giấy tờ của MỘT người (giấy báo tử, lý lịch, bia mộ) do DeepSeek đọc: chỉ ô còn trống
+    from .image_reader import image_entities
+    img = image_entities(post)
+    if img:
+        name = name or img.get("name")
+        birth = birth or img.get("birth_year")
+        death = death or img.get("death_year")
+        cemetery = cemetery or img.get("cemetery", "")
+        units |= unit_codes(img.get("unit", ""))
+        if not provinces and img.get("hometown"):
+            provinces = province_keys(img["hometown"])
+            old_provs = old_provs or old_province_keys(img["hometown"])
+            if not (district or commune):
+                commune, district, _ = parse_hometown(img["hometown"])
+
     keys = _keys(name, aliases, birth, death, provinces, district, commune, units,
-                 [post.father_name, post.mother_name, ent.get("father_name"), ent.get("mother_name")], cemetery,
+                 [post.father_name, post.mother_name, ent.get("father_name"), ent.get("mother_name"),
+                  img.get("father_name"), img.get("mother_name")], cemetery,
                  old_provs)
     item = getattr(post, "match_item", None) or MatchItem(post=post, kind=post.kind)
     item.kind = post.kind
@@ -457,6 +473,17 @@ def run(nightly: bool = False, full: bool = False, progress=None) -> dict:
     touched = sync_extractions(full=full)
     for post in Post.objects.filter(pk__in=touched).select_related("match_item"):
         upsert_item_for_post(post)
+    # Đọc ảnh MỚI của bài đăng bằng DeepSeek (giấy báo tử, bia mộ, danh sách mộ…), có giới hạn mỗi lượt để
+    # kiểm soát chi phí; ảnh đã đọc không đọc lại. Nhập người trong ảnh danh sách thành bản ghi nguồn cộng đồng.
+    images = {}
+    from . import llm
+    if llm.enabled() and settings.MATCHING.get("IMAGES_PER_RUN", 0):
+        from .image_reader import read_posts
+        try:
+            images = read_posts(limit=settings.MATCHING["IMAGES_PER_RUN"],
+                                progress=(lambda i, n: progress("images", i)) if progress else None)
+        except Exception:  # lỗi đọc ảnh không được làm hỏng lượt quét
+            log.exception("Đọc ảnh bài đăng thất bại")
     n_rec = sync_records(full=full, progress=step("records"))
     if nightly:
         # Quét lại các bài còn mở, chưa thuộc case, với ngưỡng thấp hơn (cặp đã tính được dùng lại)
@@ -464,6 +491,7 @@ def run(nightly: bool = False, full: bool = False, progress=None) -> dict:
                               progress=step("match"))
     else:
         stats = process_dirty(only_dirty=not full, progress=step("match"))
-    stats.update({"posts_rebuilt": len(touched), "records_synced": n_rec, "llm_reranked": rerank_pending()})
+    stats.update({"posts_rebuilt": len(touched), "records_synced": n_rec, "llm_reranked": rerank_pending(),
+                  "images_read": images.get("read", 0), "images_useful": images.get("useful", 0)})
     log.info("matching run: %s", stats)
     return stats

@@ -3,6 +3,23 @@ package vn.timmolietsi.app.presentation.common
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -110,19 +127,94 @@ fun Field(label: String, value: String?) {
 fun SectionTitle(text: String) =
     Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
 
-/** Ảnh tải từ máy chủ qua [LocalImageLoader], giải mã bằng BitmapFactory. */
+/** Giải mã ảnh, thu nhỏ sao cho cạnh dài không quá [maxSide] px (tránh hết bộ nhớ với ảnh chụp 4000px). */
+private fun decodeScaled(bytes: ByteArray, maxSide: Int): ImageBitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+        ?.asImageBitmap()
+}
+
+/**
+ * Ảnh tải từ máy chủ qua [LocalImageLoader]. Mặc định hiện TRỌN ảnh (Fit), không cắt cho vừa khung,
+ * vì ảnh giấy báo tử / bia mộ bị cắt là mất chữ. [onClick] để mở xem toàn màn hình.
+ */
 @Composable
-fun RemoteImage(url: String, modifier: Modifier = Modifier) {
+fun RemoteImage(
+    url: String, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Fit,
+    maxSide: Int = 1280, onClick: (() -> Unit)? = null,
+) {
     val loader = LocalImageLoader.current
-    val bmp by produceState<ImageBitmap?>(null, url) {
-        value = runCatching {
-            val bytes = loader(url)
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = 2 })?.asImageBitmap()
-        }.getOrNull()
+    val bmp by produceState<ImageBitmap?>(null, url, maxSide) {
+        value = runCatching { decodeScaled(loader(url), maxSide) }.getOrNull()
     }
     val b = bmp
-    if (b == null) Box(modifier.heightIn(min = 120.dp).background(MaterialTheme.colorScheme.surfaceVariant))
-    else Image(b, contentDescription = "Ảnh đính kèm", modifier = modifier, contentScale = ContentScale.Crop)
+    val m = if (onClick != null) modifier.clickable(onClick = onClick) else modifier
+    if (b == null) Box(m.heightIn(min = 120.dp).background(MaterialTheme.colorScheme.surfaceVariant))
+    else Image(b, contentDescription = "Ảnh đính kèm", modifier = m, contentScale = contentScale)
+}
+
+/**
+ * Xem ảnh toàn màn hình: vuốt ngang chuyển ảnh, chụm hai ngón (hoặc chạm đúp) để phóng to, kéo để xem chỗ khác.
+ * Ảnh giữ đúng tỉ lệ, không cắt.
+ */
+@Composable
+fun ImageViewer(urls: List<String>, start: Int, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val pager = rememberPagerState(initialPage = start) { urls.size }
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = true) { page ->
+                ZoomableImage(urls[page])
+            }
+            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${pager.currentPage + 1}/${urls.size}", color = Color.White, modifier = Modifier.weight(1f).padding(8.dp))
+                TextButton(onClick = onDismiss) { Text("✕ Đóng", color = Color.White, style = MaterialTheme.typography.titleMedium) }
+            }
+            Text("Chụm hai ngón hoặc chạm đúp để phóng to", color = Color.White.copy(alpha = 0.7f),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun ZoomableImage(url: String) {
+    var scale by remember(url) { mutableFloatStateOf(1f) }
+    var offset by remember(url) { mutableStateOf(Offset.Zero) }
+    Box(
+        Modifier.fillMaxSize().clipToBounds()
+            .pointerInput(url) {
+                detectTapGestures(onDoubleTap = {
+                    if (scale > 1f) { scale = 1f; offset = Offset.Zero } else scale = 2.5f
+                })
+            }
+            .pointerInput(url) {
+                // Chỉ giữ cử chỉ khi đang phóng to hoặc chụm 2 ngón, để vuốt ngang vẫn chuyển được ảnh
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        val zoom = event.calculateZoom()
+                        val pan = event.calculatePan()
+                        if (scale > 1f || event.changes.size > 1) {
+                            scale = (scale * zoom).coerceIn(1f, 6f)
+                            offset = if (scale == 1f) Offset.Zero else offset + pan
+                            event.changes.forEach { if (it.positionChanged()) it.consume() }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        RemoteImage(
+            url, Modifier.fillMaxSize().graphicsLayer {
+                scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y
+            },
+            contentScale = ContentScale.Fit, maxSide = 2560,
+        )
+    }
 }
 
 /** Hộp thoại nhập lý do/ghi chú. [required] = bắt buộc nhập mới bấm được. */

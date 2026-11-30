@@ -126,16 +126,21 @@ def _record_sides(pair: MatchPair):
     return [it.record for it in (pair.item_a, pair.item_b) if it.record_id]
 
 
+def _has_collected_side(pair: MatchPair) -> bool:
+    """Một bên là dữ liệu sưu tầm (bản ghi admin nhập / bài nhập từ Facebook): không có ai trong app để kết nối,
+    người dùng tự liên hệ qua link bài/trang gốc (luật D11)."""
+    return any(it.record_id or (it.post_id and it.post.external_source) for it in (pair.item_a, pair.item_b))
+
+
 def give_consent(pair: MatchPair, user) -> MatchPair:
     """Người dùng đồng ý chia sẻ liên hệ. Khi mọi bên có tác giả đều đồng ý, báo cho admin trung gian.
 
     Bên kia là bản ghi không có người cung cấp (danh sách mộ…): không có ai để kết nối (luật D11)."""
-    from community.contact import NONE, record_contact_mode
     if pair.status != MatchPair.Status.NOTIFIED:
         raise ModerationError("Cặp khớp chưa được gửi thông báo.")
-    if any(record_contact_mode(r) == NONE for r in _record_sides(pair)):
-        raise ModerationError("Bên kia là dữ liệu mộ, không có người cung cấp để kết nối. "
-                              "Hãy xem hướng dẫn bước tiếp theo.")
+    if _has_collected_side(pair):
+        raise ModerationError("Bên kia là dữ liệu sưu tầm, không có người trong ứng dụng để kết nối. "
+                              "Hãy mở bài/trang gốc hoặc xem hướng dẫn bước tiếp theo.")
     author_a, author_b = _authors(pair)
     if user == author_a:
         pair.consent_a = True
@@ -156,15 +161,12 @@ def give_consent(pair: MatchPair, user) -> MatchPair:
 
 
 def mark_contact_shared(pair: MatchPair, user, provider_consent: bool = False) -> MatchPair:
-    from community.contact import NONE, record_contact_mode
     author_a, author_b = _authors(pair)
+    if _has_collected_side(pair):
+        raise ModerationError("Một bên là dữ liệu sưu tầm: không chuyển liên hệ, người dùng tự liên hệ qua link gốc.")
     if not ((author_a is None or pair.consent_a) and (author_b is None or pair.consent_b)):
         raise ModerationError("Chưa đủ sự đồng ý của các bên.")
     records = _record_sides(pair)
-    if any(record_contact_mode(r) == NONE for r in records):
-        raise ModerationError("Bản ghi không có người cung cấp: không có liên hệ nào để chuyển.")
-    if records and not provider_consent:
-        raise ModerationError("Cần xác nhận người cung cấp trong bản ghi đã đồng ý cho liên hệ.")
     pair.contact_shared_at = timezone.now()
     pair.save(update_fields=["contact_shared_at", "updated_at"])
     for author in (author_a, author_b):

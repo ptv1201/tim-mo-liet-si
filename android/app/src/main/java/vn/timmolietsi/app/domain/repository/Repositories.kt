@@ -9,6 +9,7 @@ import vn.timmolietsi.app.domain.model.MatchDecision
 import vn.timmolietsi.app.domain.model.MatchReview
 import vn.timmolietsi.app.domain.model.MatchSummary
 import vn.timmolietsi.app.domain.model.MatchingRun
+import vn.timmolietsi.app.domain.model.ModContactRequest
 import vn.timmolietsi.app.domain.model.ModerationSummary
 import vn.timmolietsi.app.domain.model.MyMatch
 import vn.timmolietsi.app.domain.model.Page
@@ -64,19 +65,31 @@ interface NotificationRepository {
     suspend fun unreadCount(): Int
     suspend fun markRead(id: Long)
     suspend fun markAllRead()
+    suspend fun delete(id: Long)
+    /** Xóa mọi thông báo đã đọc; trả về số đã xóa. */
+    suspend fun clearRead(): Int
     suspend fun myMatches(): List<MyMatch>
     suspend fun consent(matchId: Long): MyMatch
 }
 
+/** Trang + khoảng ngày (YYYY-MM-DD, null = không giới hạn) cho các danh sách của kiểm duyệt. */
+data class ListQuery(val page: Int = 1, val dateFrom: String? = null, val dateTo: String? = null)
+
 interface ModerationRepository {
     suspend fun summary(): ModerationSummary
-    suspend fun pendingPosts(filter: String): Page<Post>
+    suspend fun pendingPosts(filter: String, q: ListQuery = ListQuery()): Page<Post>
     suspend fun reviewPost(id: Long, approve: Boolean, note: String): Post
-    suspend fun matches(status: String, kind: String?): Page<MatchSummary>
+    /** Xóa hẳn bài (bài rác / bài thử / bài trả về không sửa), kèm lý do gửi người đăng. */
+    suspend fun deletePost(id: Long, note: String)
+    suspend fun matches(status: String, kind: String?, q: ListQuery = ListQuery()): Page<MatchSummary>
     suspend fun matchReview(id: Long): MatchReview
     suspend fun decideMatch(id: Long, decision: MatchDecision, note: String): MatchReview
-    suspend fun reports(): List<ReportItem>
+    suspend fun reports(q: ListQuery = ListQuery()): Page<ReportItem>
     suspend fun resolveReport(id: Long, hide: Boolean): ReportItem
+    /** Yêu cầu liên hệ từ tìm kiếm chờ kiểm duyệt chuyển (status: waiting_mod | all). */
+    suspend fun contactRequests(status: String, q: ListQuery = ListQuery()): Page<ModContactRequest>
+    /** action: forwarded | closed (kết nối) hoặc answered | closed (xác minh). */
+    suspend fun actContact(id: Long, action: String, note: String, providerConsent: Boolean): ModContactRequest
     suspend fun verifyRecord(id: Long, status: String, note: String): MartyrRecord
     /** Chỉ quản trị viên: xem trạng thái / bắt đầu quét so khớp ("quick" hoặc "deep"). */
     suspend fun matchingStatus(): MatchingRun

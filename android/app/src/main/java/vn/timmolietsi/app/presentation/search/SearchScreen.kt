@@ -165,10 +165,15 @@ fun PostCard(p: Post, showContact: Boolean = false, onClick: () -> Unit) {
                 style = MaterialTheme.typography.labelSmall,
             )
             if (showContact && !p.isOwner && p.reviewStatus == ReviewStatus.APPROVED) {
-                vn.timmolietsi.app.presentation.contact.ContactButton(
-                    vn.timmolietsi.app.domain.model.ContactTarget(
-                        vn.timmolietsi.app.domain.model.ContactTargetType.POST, p.id, p.title),
-                )
+                if (p.externalSource.isNotBlank()) {
+                    // Bài nhập từ nhóm Facebook: không có người đăng trong app, chỉ mở bài gốc (luật D11)
+                    vn.timmolietsi.app.presentation.contact.OriginalLinkButton(p.externalUrl)
+                } else {
+                    vn.timmolietsi.app.presentation.contact.ContactButton(
+                        vn.timmolietsi.app.domain.model.ContactTarget(
+                            vn.timmolietsi.app.domain.model.ContactTargetType.POST, p.id, p.title),
+                    )
+                }
             }
         }
     }
@@ -195,17 +200,10 @@ fun RecordCard(r: MartyrRecord, showContact: Boolean = false, onClick: () -> Uni
                 overflow = TextOverflow.Ellipsis)
             Text("Người cung cấp: ${r.providerName} (${r.providerRoleLabel})", style = MaterialTheme.typography.labelSmall)
             if (showContact) {
-                val target = vn.timmolietsi.app.domain.model.ContactTarget(
-                    vn.timmolietsi.app.domain.model.ContactTargetType.RECORD, r.id, r.fullName)
-                if (r.contactMode == "provider") {
-                    vn.timmolietsi.app.presentation.contact.ContactButton(target)
-                } else {
-                    // Dữ liệu admin nhập, không có người để liên hệ (luật D11): chỉ dẫn bước tiếp theo + nhờ xác minh
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = onClick) { Text("Xem bước tiếp theo") }
-                        vn.timmolietsi.app.presentation.contact.ContactButton(target, verify = true)
-                    }
-                }
+                // Dữ liệu sưu tầm (luật D11): không có yêu cầu liên hệ; có trang gốc thì mở trang gốc,
+                // không có (danh sách mộ Excel) thì xem hướng dẫn bước tiếp theo trong chi tiết
+                if (r.sourceUrl.isNotBlank()) vn.timmolietsi.app.presentation.contact.OriginalLinkButton(r.sourceUrl)
+                else TextButton(onClick = onClick) { Text("Xem bước tiếp theo") }
             }
         }
     }

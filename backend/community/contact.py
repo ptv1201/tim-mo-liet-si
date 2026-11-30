@@ -26,23 +26,45 @@ User = get_user_model()
 DAILY_LIMIT = 5
 OPEN = [ContactRequest.Status.WAITING_OWNER, ContactRequest.Status.WAITING_MOD]
 
-# Chế độ liên hệ của một đối tượng tìm thấy (luật D11)
-OWNER = "owner"          # bài đăng có tài khoản người đăng: hỏi người đăng trong app
-EXTERNAL = "external"    # bài nhập từ Facebook: kiểm duyệt nhắn tác giả qua link bài gốc, xin đồng ý
-PROVIDER = "provider"    # bản ghi có SĐT/địa chỉ người cung cấp: kiểm duyệt gọi hỏi đồng ý
-NONE = "none"            # bản ghi không có ai để liên hệ: chỉ hướng dẫn bước tiếp theo + hỗ trợ xác minh
+# Chế độ liên hệ của một đối tượng tìm thấy (luật D11).
+# Chỉ BÀI CỦA NGƯỜI DÙNG (có tài khoản) mới có nút "Yêu cầu liên hệ". Dữ liệu sưu tầm (bản ghi admin nhập, bài
+# nhập từ nhóm Facebook) không có ai trong app để hỏi: chỉ đưa link bài/trang gốc để người tìm tự liên hệ ở đó.
+OWNER = "owner"          # bài người dùng đăng trong app: yêu cầu liên hệ -> người đăng đồng ý -> kiểm duyệt chuyển
+LINK = "link"            # dữ liệu sưu tầm có link gốc (nguoiduado, chinhsachquandoi, bài/nhóm Facebook)
+NONE = "none"            # dữ liệu sưu tầm không có link (danh sách mộ Excel): chỉ hướng dẫn bước tiếp theo
+# Giá trị cũ còn trong dữ liệu / app bản trước
+EXTERNAL, PROVIDER = "external", "provider"
+
+FB_GROUP_URL = "https://www.facebook.com/groups/{}/"
 
 
 class ContactError(Exception):
     pass
 
 
+def clean_fb_url(url: str, group_id: str = "") -> str:
+    """Link bài Facebook gọn (bỏ comment_id, mã theo dõi __cft__); không có link bài thì dùng link nhóm."""
+    import re
+    if m := re.match(r"(https://www\.facebook\.com/groups/[^/?#]+/(?:posts|permalink)/\d+)", url or ""):
+        return m.group(1) + "/"
+    if url:
+        return url.split("?")[0]
+    return FB_GROUP_URL.format(group_id) if group_id else ""
+
+
+def is_post_link(url: str) -> bool:
+    """Link trỏ đúng bài (không phải trang nhóm)."""
+    return "/posts/" in (url or "") or "/permalink/" in (url or "")
+
+
 def record_contact_mode(rec) -> str:
-    return PROVIDER if (rec.provider_phone or rec.provider_address) else NONE
+    return LINK if rec.source_url else NONE
 
 
 def post_contact_mode(post) -> str:
-    return EXTERNAL if post.external_source else OWNER
+    if not post.external_source:
+        return OWNER
+    return LINK if post.external_url else NONE
 
 
 def next_steps(rec) -> list[str]:
@@ -71,8 +93,37 @@ def moderators():
 
 def _notify_mods(req: ContactRequest):
     for u in moderators():
+        if u.pk == req.requester_id:
+            continue  # người gửi là kiểm duyệt viên: không tự giao việc cho mình
         notify(u, Notification.Kind.CONTACT, f"Yêu cầu liên hệ #{req.pk} cần chuyển",
-               f"Về: {req.target_title[:120]}", contact_request_id=req.pk)
+               f"Về: {req.target_title[:120]}", contact_request_id=req.pk, mod_tab="contacts")
+
+
+def _user_contact(user, given: str = "") -> str:
+    """Liên hệ của một tài khoản: cái họ tự ghi khi gửi yêu cầu / trong bài, nếu không thì SĐT hồ sơ, rồi email."""
+    prof = getattr(user, "profile", None)
+    name = getattr(prof, "display_name", "") or user.username
+    how = (given or "").strip() or getattr(prof, "phone", "") or user.email
+    return f"{name}: {how}" if how else name
+
+
+def shared_contact(req: ContactRequest, viewer) -> str:
+    """Liên hệ của BÊN KIA mà người xem nhận được sau khi kiểm duyệt đã chuyển (hai bên đã đồng ý).
+
+    Trước khi chuyển: luôn rỗng (API người dùng không bao giờ lộ số điện thoại).
+    """
+    if req.status != ContactRequest.Status.FORWARDED:
+        return ""
+    if viewer.pk == req.requester_id:
+        if req.post_id and not req.post.external_source:
+            return _user_contact(req.post.author, req.post.contact_info)
+        if req.record_id:
+            r = req.record
+            return ", ".join(x for x in (r.provider_name, r.provider_phone, r.provider_address) if x)
+        return ""  # bài nhập từ Facebook: cách liên hệ do kiểm duyệt ghi trong ghi chú
+    if req.post_id and req.post.author_id == viewer.pk:
+        return _user_contact(req.requester, req.requester_contact)
+    return ""
 
 
 def create_request(user, *, post: Post | None = None, record=None, message: str, my_contact: str = "",
@@ -82,6 +133,9 @@ def create_request(user, *, post: Post | None = None, record=None, message: str,
         raise ContactError("Hãy viết vài dòng: bạn là ai, vì sao muốn liên hệ.")
     if (post is None) == (record is None):
         raise ContactError("Cần chọn đúng một bài đăng hoặc một bản ghi.")
+    if record is not None or post.external_source:
+        raise ContactError("Đây là dữ liệu sưu tầm, không có người trong ứng dụng để kết nối. "
+                           "Hãy mở bài/trang gốc để liên hệ trực tiếp với người đăng ở đó.")
     if post is not None:
         if not post.is_public:
             raise ContactError("Bài này chưa được duyệt hoặc đã ẩn.")
@@ -144,6 +198,9 @@ def mod_act(req: ContactRequest, user, action: str, note: str = "", provider_con
     if action not in allowed:
         raise ContactError(f"action phải là {' hoặc '.join(allowed)}.")
     note = (note or "").strip()
+    if action == "forwarded" and req.post_id and req.post.external_source and not note:
+        raise ContactError("Bài nhập từ Facebook không có tài khoản người đăng: ghi cách liên hệ đã thống nhất "
+                           "với người đăng (VD số họ cho phép chuyển) vào ghi chú.")
     if action in ("closed", "answered") and not note:
         raise ContactError("Cần ghi lý do đóng yêu cầu." if action == "closed"
                            else "Cần ghi kết quả xác minh để gửi cho người hỏi.")
@@ -162,12 +219,15 @@ def mod_act(req: ContactRequest, user, action: str, note: str = "", provider_con
         notify(req.requester, Notification.Kind.CONTACT, "Kết quả hỗ trợ xác minh",
                f"Về “{req.target_title[:100]}”: {req.mod_note[:300]}", contact_request_id=req.pk)
     elif action == "forwarded":
+        to_requester = shared_contact(req, req.requester) or req.mod_note
         notify(req.requester, Notification.Kind.CONTACT, "Đã kết nối liên hệ",
-               f"Người kiểm duyệt đã chuyển liên hệ về “{req.target_title[:100]}”. "
-               "Không chuyển tiền cho bất kỳ ai.", contact_request_id=req.pk)
+               f"Về “{req.target_title[:100]}”. Liên hệ: {to_requester or 'xem ghi chú của người kiểm duyệt'}"
+               + (f". Ghi chú: {req.mod_note}" if req.mod_note and req.mod_note != to_requester else "")
+               + ". Không chuyển tiền cho bất kỳ ai.", contact_request_id=req.pk)
         if req.post_id and not req.post.external_source:
             notify(req.post.author, Notification.Kind.CONTACT, "Đã kết nối liên hệ",
-                   "Người kiểm duyệt đã chuyển liên hệ cho hai bên.", contact_request_id=req.pk)
+                   f"Người muốn liên hệ về bài “{req.post.title[:80]}”: {shared_contact(req, req.post.author)}. "
+                   "Không chuyển tiền cho bất kỳ ai.", contact_request_id=req.pk)
     else:
         notify(req.requester, Notification.Kind.CONTACT, "Yêu cầu liên hệ đã đóng",
                f"Lý do: {req.mod_note}", contact_request_id=req.pk)

@@ -123,6 +123,8 @@ MATCHING = {
     "LLM_RERANK_BAND": (50.0, 80.0),
     "MAX_CANDIDATES": 50,
     "SCORER_VERSION": "score-v8",
+    # Số ảnh bài đăng mới đọc bằng DeepSeek mỗi lượt quét (0 = tắt). ~$0,0005/ảnh
+    "IMAGES_PER_RUN": int(os.environ.get("MATCH_IMAGES_PER_RUN", 30)),
 }
 
 # --- DeepSeek (tùy chọn). Không có API key thì chỉ dùng tầng luật -------------

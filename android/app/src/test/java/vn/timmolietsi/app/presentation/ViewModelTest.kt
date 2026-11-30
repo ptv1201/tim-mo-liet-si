@@ -23,6 +23,8 @@ import vn.timmolietsi.app.domain.usecase.ReviewPostUseCase
 import vn.timmolietsi.app.domain.usecase.SavePostUseCase
 import vn.timmolietsi.app.fakes.FakeAuthRepository
 import vn.timmolietsi.app.fakes.FakeModerationRepository
+import vn.timmolietsi.app.domain.repository.ListQuery
+import vn.timmolietsi.app.presentation.moderation.DateFilter
 import vn.timmolietsi.app.fakes.FakePostRepository
 import vn.timmolietsi.app.presentation.auth.AuthAction
 import vn.timmolietsi.app.presentation.auth.AuthEffect
@@ -126,8 +128,34 @@ class ViewModelTest {
         val mod = FakeModerationRepository()
         val vm = ModerationViewModel(mod, ReviewPostUseCase(mod), GetCurrentUserUseCase(FakeAuthRepository()))
         vm.onAction(ModerationAction.Refresh)
-        assertEquals(2, vm.state.value.posts.size)
+        assertEquals(2, vm.state.value.posts.items.size)
         vm.onAction(ModerationAction.ReviewPost(1, approve = true, note = ""))
-        assertEquals(listOf(2L), vm.state.value.posts.map { it.id })
+        assertEquals(listOf(2L), vm.state.value.posts.items.map { it.id })
+    }
+
+    @Test
+    fun `danh sach cho duyet tai them trang va loc theo ngay`() = runTest {
+        val mod = FakeModerationRepository().apply { totalPosts = 25 }
+        val vm = ModerationViewModel(mod, ReviewPostUseCase(mod), GetCurrentUserUseCase(FakeAuthRepository()))
+        vm.onAction(ModerationAction.Refresh)
+        assertEquals(20, vm.state.value.posts.items.size)
+        assertTrue(vm.state.value.canLoadMore)
+        vm.onAction(ModerationAction.LoadMore)
+        assertEquals(25, vm.state.value.posts.items.size)
+        assertFalse(vm.state.value.canLoadMore)
+        vm.onAction(ModerationAction.DateFilterChanged(DateFilter("Hôm nay", "2026-11-30", "2026-11-30")))
+        assertEquals(ListQuery(1, "2026-11-30", "2026-11-30"), mod.queries.last())
+        assertEquals(20, vm.state.value.posts.items.size)  // lọc lại thì về trang 1
+    }
+
+    @Test
+    fun `xoa bai tra ve`() = runTest {
+        val mod = FakeModerationRepository()
+        val vm = ModerationViewModel(mod, ReviewPostUseCase(mod), GetCurrentUserUseCase(FakeAuthRepository()))
+        vm.onAction(ModerationAction.Refresh)
+        vm.onAction(ModerationAction.DeletePost(2, "Bài thử"))
+        assertEquals(listOf(2L), mod.deleted)
+        assertEquals(listOf(1L), vm.state.value.posts.items.map { it.id })
+        assertEquals(1, vm.state.value.posts.total)
     }
 }

@@ -260,3 +260,36 @@ class JobState(models.Model):
     key = models.CharField(max_length=50, unique=True)
     value = models.JSONField(default=dict)
     updated_at = models.DateTimeField(auto_now=True)
+
+
+class ImageReading(models.Model):
+    """Kết quả DeepSeek đọc MỘT ảnh đính kèm bài đăng (giấy báo tử, lý lịch, bia mộ, danh sách mộ…).
+
+    Đọc đúng một lần cho mỗi ảnh (theo mã băm nội dung + phiên bản lời nhắc). Ảnh mờ hoặc không có thông tin
+    hữu ích thì useful=False và không dùng tiếp. Chữ đọc được đã được che số điện thoại/email/số tài khoản.
+    """
+
+    class Kind(models.TextChoices):
+        DEATH_NOTICE = "giay_bao_tu", "Giấy báo tử"
+        PROFILE = "ly_lich", "Lý lịch / giấy tờ cá nhân"
+        GRAVE = "bia_mo", "Bia mộ"
+        LIST = "danh_sach", "Danh sách mộ / liệt sĩ / nghĩa trang"
+        OTHER_DOC = "giay_to_khac", "Giấy tờ khác"
+        NOT_USEFUL = "khong_huu_ich", "Không có thông tin hữu ích"
+
+    image = models.OneToOneField("community.PostImage", on_delete=models.CASCADE, related_name="reading")
+    content_hash = models.CharField(max_length=64)
+    version = models.CharField(max_length=20)
+    kind = models.CharField(max_length=14, choices=Kind.choices)
+    readable = models.BooleanField(default=False, help_text="False = ảnh mờ / không đọc được chữ")
+    useful = models.BooleanField(default=False)
+    text = models.TextField("chữ đọc được (đã che dữ liệu cá nhân)", blank=True)
+    persons = models.JSONField(default=list, blank=True)
+    note = models.CharField(max_length=300, blank=True)
+    imported_records = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "ảnh đã đọc"
+        verbose_name_plural = "ảnh đã đọc"

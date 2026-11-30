@@ -14,6 +14,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import vn.timmolietsi.app.TimMoApp
 import vn.timmolietsi.app.presentation.admin.AdminUsersScreen
+import vn.timmolietsi.app.presentation.admin.DataUpdateScreen
 import vn.timmolietsi.app.presentation.auth.AuthScreen
 import vn.timmolietsi.app.presentation.contact.ContactRequestsScreen
 import vn.timmolietsi.app.presentation.common.LocalImageLoader
@@ -36,15 +37,17 @@ object Routes {
     const val NOTIFICATIONS = "notifications"
     const val MY_MATCHES = "matches"
     const val PROFILE = "profile"
-    const val MODERATION = "moderation"
+    const val MODERATION = "moderation?tab={tab}"
     const val MATCH_REVIEW = "moderation/match/{id}"
     const val ADMIN_USERS = "admin/users"
     const val QUICK = "quick"
+    const val DATA_UPDATE = "admin/data"
     const val CONTACTS = "contacts"
     fun post(id: Long) = "post/$id"
     fun record(id: Long) = "record/$id"
     fun edit(id: Long?) = "edit/${id ?: 0}"
     fun matchReview(id: Long) = "moderation/match/$id"
+    fun moderation(tab: String = "") = "moderation?tab=$tab"
 }
 
 @Composable
@@ -64,7 +67,7 @@ fun AppNavigation() {
                 SearchScreen(
                     openPost = { nav.navigate(Routes.post(it)) }, openRecord = { nav.navigate(Routes.record(it)) },
                     createPost = { nav.navigate(Routes.QUICK) }, openNotifications = { nav.navigate(Routes.NOTIFICATIONS) },
-                    openModeration = { nav.navigate(Routes.MODERATION) }, openProfile = { nav.navigate(Routes.PROFILE) },
+                    openModeration = { nav.navigate(Routes.moderation()) }, openProfile = { nav.navigate(Routes.PROFILE) },
                     onSessionExpired = logout,
                 )
             }
@@ -93,7 +96,7 @@ fun AppNavigation() {
             composable(Routes.NOTIFICATIONS) {
                 NotificationsScreen(
                     back = { nav.popBackStack() }, openPost = { nav.navigate(Routes.post(it)) },
-                    openMatches = { nav.navigate(Routes.MY_MATCHES) }, openModeration = { nav.navigate(Routes.MODERATION) },
+                    openMatches = { nav.navigate(Routes.MY_MATCHES) }, openModeration = { tab -> nav.navigate(Routes.moderation(tab)) },
                     openContacts = { nav.navigate(Routes.CONTACTS) },
                 )
             }
@@ -101,10 +104,12 @@ fun AppNavigation() {
             composable(Routes.PROFILE) {
                 ProfileScreen(back = { nav.popBackStack() }, openPost = { nav.navigate(Routes.post(it)) }, onLoggedOut = logout)
             }
-            composable(Routes.MODERATION) {
+            composable(Routes.MODERATION, listOf(navArgument("tab") { type = NavType.StringType; defaultValue = "" })) {
                 ModerationScreen(
                     back = { nav.popBackStack() }, openPost = { nav.navigate(Routes.post(it)) },
                     openMatch = { nav.navigate(Routes.matchReview(it)) }, openAdmin = { nav.navigate(Routes.ADMIN_USERS) },
+                    openDataUpdate = { nav.navigate(Routes.DATA_UPDATE) }, openRecord = { nav.navigate(Routes.record(it)) },
+                    initialTab = it.arguments?.getString("tab")?.ifBlank { null },
                 )
             }
             composable(Routes.MATCH_REVIEW, idArg) {
@@ -114,6 +119,7 @@ fun AppNavigation() {
                 )
             }
             composable(Routes.ADMIN_USERS) { AdminUsersScreen(back = { nav.popBackStack() }) }
+            composable(Routes.DATA_UPDATE) { DataUpdateScreen(back = { nav.popBackStack() }) }
         }
     }
 }

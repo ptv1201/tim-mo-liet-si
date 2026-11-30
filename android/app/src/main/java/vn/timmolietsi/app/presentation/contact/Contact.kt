@@ -108,7 +108,7 @@ fun ContactButton(target: ContactTarget, verify: Boolean = false) {
                 OutlinedTextField(message, { message = it }, Modifier.fillMaxWidth(), minLines = 3,
                     label = { Text("Lời nhắn: bạn là ai, quan hệ với liệt sĩ") })
                 OutlinedTextField(myContact, { myContact = it }, Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text("Liên hệ của bạn (chỉ người kiểm duyệt thấy)") })
+                    label = { Text("SĐT/Zalo của bạn (chỉ chuyển cho bên kia khi họ đồng ý)") })
                 ErrorText(s.error)
             }
         },
@@ -121,6 +121,23 @@ fun ContactButton(target: ContactTarget, verify: Boolean = false) {
     )
 }
 
+/**
+ * Dữ liệu sưu tầm (bản ghi nguoiduado / chinhsachquandoi, bài nhập từ nhóm Facebook): không có yêu cầu liên hệ,
+ * chỉ mở bài/trang gốc để người tìm tự liên hệ với người đăng ở đó (luật D11).
+ */
+@Composable
+fun OriginalLinkButton(url: String, filled: Boolean = false) {
+    if (url.isBlank()) return
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    val label = when {
+        "/posts/" in url || "/permalink/" in url -> "🔗 Xem bài gốc trên Facebook"
+        "facebook.com/groups" in url -> "🔗 Mở nhóm Facebook (tìm bài theo tên)"
+        else -> "🔗 Mở trang gốc"
+    }
+    if (filled) Button(onClick = { uri.openUri(url) }) { Text(label) }
+    else OutlinedButton(onClick = { uri.openUri(url) }) { Text(label) }
+}
+
 /** Bản ghi chỉ có thông tin mộ: thân nhân tự làm gì tiếp (luật D11). */
 @Composable
 fun NextStepsCard(steps: List<String>) {
@@ -128,7 +145,8 @@ fun NextStepsCard(steps: List<String>) {
     Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Bước tiếp theo", style = MaterialTheme.typography.titleSmall)
-            Text("Dữ liệu này do quản trị viên nhập từ danh sách, không có người cung cấp để kết nối trực tiếp.",
+            Text("Dữ liệu này do quản trị viên sưu tầm, không có người trong ứng dụng để kết nối. "
+                + "Nếu có trang gốc, hãy mở trang gốc để liên hệ trực tiếp.",
                 style = MaterialTheme.typography.bodySmall)
             steps.forEachIndexed { i, s -> Text("${i + 1}. $s", style = MaterialTheme.typography.bodyMedium) }
         }
@@ -188,6 +206,16 @@ fun ContactRequestsScreen(back: () -> Unit, openPost: (Long) -> Unit, openRecord
                             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         if (r.direction == "received") Field("Người gửi", r.requesterName)
                         Field("Lời nhắn", r.message)
+                        if (r.sharedContact.isNotBlank()) {
+                            Card(colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color(0xFFDAFBE1))) {
+                                Column(Modifier.padding(8.dp)) {
+                                    Text(if (r.direction == "sent") "Liên hệ người cung cấp:" else "Liên hệ người muốn kết nối:",
+                                        style = MaterialTheme.typography.labelMedium)
+                                    Text(r.sharedContact, style = MaterialTheme.typography.titleSmall)
+                                    Text("Không chuyển tiền, đặt cọc cho bất kỳ ai.", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
                         Field("Ghi chú kiểm duyệt", r.modNote)
                         Text(r.createdAt, style = MaterialTheme.typography.labelSmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -123,7 +123,7 @@ python -m venv .venv
 
 - Trang quản trị web: http://127.0.0.1:8000/admin/. Tài khoản `admin@demo.vn`, mật khẩu do `seed_demo` in ra ở lần đầu; lấy mật khẩu mới bằng `seed_demo --reset-admin-password`, hoặc tạo tài khoản riêng bằng `createsuperuser`.
 - Quét so khớp: **quản trị viên bấm nút** trong app (🛡 Duyệt → thẻ *Quét so khớp*) hoặc trên `/admin/` (danh sách Cặp khớp). *Quét nhanh* chỉ xử lý nội dung mới/vừa sửa; *Quét kỹ* quét lại mọi mục còn mở với ngưỡng thấp hơn. Vẫn chạy được bằng lệnh `manage.py run_matching`.
-- Test backend: `manage.py test tests` (90 test).
+- Test backend: `manage.py test tests` (94 test).
 
 ### App Android
 

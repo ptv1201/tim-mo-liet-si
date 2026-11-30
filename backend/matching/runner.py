@@ -26,7 +26,7 @@ BEAT_KEY = "manual_run_beat"
 CANCEL_KEY = "manual_run_cancel"
 BEAT_EVERY = 15                      # giây
 STALE_AFTER = timedelta(seconds=90)  # không có nhịp tim quá lâu = luồng quét đã chết (VD máy chủ khởi động lại)
-STAGES = {"records": "Dựng khóa bản ghi nguồn", "match": "So khớp"}
+STAGES = {"images": "Đọc ảnh bài đăng (AI)", "records": "Dựng khóa bản ghi nguồn", "match": "So khớp"}
 MODES = {"quick": "Quét nhanh (nội dung mới/sửa)", "deep": "Quét kỹ (mọi mục còn mở, ngưỡng thấp hơn)"}
 _lock = threading.Lock()
 

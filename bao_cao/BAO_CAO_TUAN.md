@@ -501,3 +501,84 @@ evaluate_matching --sample 300 --decisions --out ../bao_cao/ket_qua_danh_gia.jso
 ```
 
 Còn lại: 3.244 mục thuộc các hồ sơ vừa gộp được đánh dấu quét lại (để tìm ứng viên bằng hồ sơ đã gộp). Lượt quét định kỳ sau sẽ xử lý.
+
+---
+
+## Cập nhật 27/11/2026 (tối): 3 nút cập nhật dữ liệu nguồn cho quản trị viên
+
+App → Kiểm duyệt → **📥 Dữ liệu** (chỉ quản trị viên thấy). Màn hình "Cập nhật dữ liệu nguồn" có 3 nút lớn:
+
+| Nút | Máy chủ làm gì | Thời gian |
+|---|---|---|
+| 🔄 Cập nhật nguoiduado.vn | Chạy `crawler/crawl_nguoiduado.py --refresh`: đơn vị nào có thêm liệt sĩ thì đọc lại từ trang 1, bỏ qua ID đã có → ghi thêm vào `crawl_data/nguoiduado_all.csv` → `import_nguoiduado` | 10–40 phút |
+| 🔄 Cập nhật chinhsachquandoi.gov.vn | Chạy `crawler/crawl_lietsi.py --update --headless`: duyệt các trang danh sách, **chỉ mở trang chi tiết của ID chưa có** → ghi thêm vào `crawl_data/lietsi_data.csv` → `import_lietsi_ccb` | 30–60 phút |
+| 📄 Nhập file Excel/CSV | Chọn file trên điện thoại → đặt tên nguồn → **Xem trước** (cột nhận ra, số dòng hợp lệ, cảnh báo theo số dòng, vài dòng đầu) → **Nhập** (chạy nền) | vài giây – vài phút |
+
+**Cơ chế chung** (`backend/matching/data_jobs.py`, giống lượt quét so khớp):
+- Chạy nền trên máy chủ, chỉ một tác vụ một lúc. Có nhịp tim 15 giây; máy chủ khởi động lại thì tác vụ được báo "bị gián đoạn".
+- App hiện tiến độ ("trang 12/970: 10 dòng, 2 mới") và nhật ký, cập nhật mỗi 3 giây. Có nút **Dừng**.
+- Nhập **tăng dần**: dòng giống hệt bỏ qua; chỉ khi có bản ghi mới hoặc đổi thì các bài đăng đang mở mới được đánh dấu quét lại. Sau đó bấm "Quét nhanh" để so khớp.
+- Dừng giữa chừng thì phần đã cào vẫn nằm trong file CSV; lần sau bấm lại sẽ bỏ qua các ID đã có.
+- API: `GET/POST /api/mod/data-jobs/` (`{"kind": "nguoiduado"|"chinhsachquandoi"}`, `{"action": "cancel"}`); `POST /api/mod/import/` (`dry_run=1` xem trước, `dry_run=0` nhập nền, file tối đa 50 MB).
+
+**Sửa crawler chinhsachquandoi** (`crawler/crawl_lietsi.py`):
+- Thêm chế độ `--update`, `--headless`, `--max-pages`, `--stop-after-known`. Chạy không tham số thì vẫn như cũ.
+- Phát hiện lỗi: Chrome mới tự nâng `http://` lên `https://`, mà trang chỉ chạy http, nên chạy ẩn nhận về trang trống. Đã tắt tính năng tự nâng cấp.
+- Không tải được trang danh sách nào thì báo **lỗi** chứ không báo "xong, thêm 0".
+
+**Đã chạy thử thật:** chinhsachquandoi 2 trang → 20 dòng đều đã có, 0 mới, CSV không bị ghi trùng, nhập giữ nguyên 9.693 dòng. nguoiduado chạy ẩn đọc được 5 đơn vị, 24 dòng mỗi trang.
+
+**Yêu cầu máy chủ:** cần Google Chrome và một Python có Selenium (tự tìm, hoặc đặt biến `CRAWLER_PYTHON`). Máy chủ Docker hiện chưa cài Chrome, nên 2 nút cào lại chỉ chạy được khi backend chạy trên máy có Chrome; nút nhập Excel chạy được ở mọi nơi.
+
+Test: thêm 4 test `DataJobTests`, gồm một test chạy **đúng đường đi thật** (tiến trình con → CSV → lệnh nhập) bằng crawler giả, không cần Chrome. Backend: 94 test đều đạt.
+
+
+## Cập nhật 29–30/11/2026: đọc ảnh bài đăng bằng DeepSeek (luật D12)
+
+**Mục đích:** nhiều bài Facebook chỉ có thông tin trong ảnh (giấy báo tử, lý lịch, bia mộ, danh sách nghĩa trang). Đọc các ảnh này để (a) bổ sung ô còn trống của bài tìm mộ, (b) nhập danh sách mộ thành dữ liệu đóng góp cộng đồng.
+
+**Cách làm** (`backend/matching/image_reader.py`, mô hình `deepseek-flash`, tắt thinking):
+- Mỗi ảnh gửi kèm **tiêu đề và loại bài của chính bài đó**. Không gửi nội dung bài, để model không chép chữ trong bài sang như thể đọc từ ảnh.
+- Model trả JSON: loại ảnh, đọc được không, hữu ích không, danh sách người (tên, năm sinh, năm hy sinh, quê, đơn vị, nơi an táng…).
+- Bỏ các trường hợp sau:
+  - ảnh mờ hoặc không có thông tin;
+  - người chỉ đọc được một chữ tên;
+  - người chỉ có tên mà không có thông tin nào khác.
+- Số điện thoại và địa chỉ chi tiết bị che.
+- Kết quả lưu 1–1 với ảnh (`ImageReading`), kèm mã băm nội dung, nên ảnh đã đọc không đọc lại.
+- **Bài tìm mộ:** chỉ bổ sung từ giấy tờ của người **trùng tên với liệt sĩ của bài**. Nếu nhiều ảnh ghi khác nhau (VD năm hy sinh), bỏ trường đó.
+- **Bài danh sách:**
+  - Gồm bài cung cấp thông tin, bài có tiêu đề ghi "danh sách", hoặc bài mà ảnh có từ 3 bia mộ trở lên.
+  - Mỗi người đọc được thành một bản ghi nguồn "Đóng góp cộng đồng – danh sách đọc từ ảnh bài Facebook", trạng thái **chưa xác minh**.
+  - Mã bản ghi `p{bài}-i{ảnh}-{dòng}` trỏ ngược về đúng bài và ảnh gốc.
+  - Với bài bị xếp nhầm là "tìm mộ" (VD "GỬI VỀ QUÊ HƯƠNG NINH BÌNH" kèm ảnh nhiều bia mộ): chỉ nhập người đọc từ **bia mộ hoặc danh sách**, và bỏ người trùng tên liệt sĩ mà bài đang tìm.
+
+**Kết quả chạy thật (1.096 ảnh của 500 bài, 64 phút):**
+
+| Chỉ số | Số lượng |
+|---|---|
+| Ảnh hữu ích | 872 |
+| Ảnh mờ / không đọc được | 86 |
+| Ảnh đọc được nhưng không có thông tin | 138 |
+| Lỗi | 0 |
+| Loại ảnh | bia mộ 484 · giấy báo tử 113 · lý lịch 108 · danh sách 63 · giấy tờ khác 103 |
+| Bản ghi cộng đồng nhập từ ảnh | **1.085** |
+| Bài có ảnh hữu ích (hồ sơ so khớp được dựng lại) | 336 |
+| Chi phí | khoảng **$0,83** theo giá cao điểm (thực tế thấp hơn vì chạy ngoài giờ cao điểm); 1,0 triệu token vào (55% trúng cache), 0,57 triệu token ra |
+
+**Kiểm tra ảnh gắn đúng bài:**
+- 1.085/1.085 bản ghi có `post_id` và `image_id` trỏ đúng một ảnh thuộc đúng bài đó.
+- Tên trong mọi bản ghi đều có trong kết quả đọc của chính ảnh gốc.
+- Có 21 bài tìm mộ mà ảnh chỉ có người **khác tên** với liệt sĩ của bài; các bài này không bị bổ sung nhầm.
+- 47 người đọc từ giấy báo tử hoặc lý lịch trong bài tìm mộ không được nhập thành "mộ đã tìm thấy".
+
+**So khớp sau khi nhập:** 262 cặp mới vào hàng chờ duyệt.
+- 255 cặp là bản ghi từ ảnh **nghi trùng** với bản ghi đã có, phần lớn là mộ đã có trong nguoiduado hoặc chinhsachquandoi.
+- 7 cặp nối bản ghi từ ảnh với bài đăng.
+
+**Lệnh:**
+- `python manage.py read_post_images [--limit N] [--post ID] [--show]` để đọc ảnh mới.
+- `python manage.py read_post_images --reimport` để nhập lại từ kết quả đã đọc, không gọi API.
+- Mỗi lượt quét so khớp tự đọc tối đa `MATCH_IMAGES_PER_RUN` (mặc định 30) ảnh mới.
+
+Test: thêm 4 test `ImageReadingTests`, gồm trường hợp bài bị xếp nhầm loại và ảnh của bài khác không bị tính vào. Backend: 99 test đều đạt.

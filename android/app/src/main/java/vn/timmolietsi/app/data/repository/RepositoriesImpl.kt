@@ -30,6 +30,7 @@ import vn.timmolietsi.app.domain.model.UserAction
 import vn.timmolietsi.app.domain.repository.AdminRepository
 import vn.timmolietsi.app.domain.repository.AuthRepository
 import vn.timmolietsi.app.domain.repository.ConfigRepository
+import vn.timmolietsi.app.domain.repository.ListQuery
 import vn.timmolietsi.app.domain.repository.ModerationRepository
 import vn.timmolietsi.app.domain.repository.NotificationRepository
 import vn.timmolietsi.app.domain.repository.PostRepository
@@ -109,6 +110,8 @@ class NotificationRepositoryImpl(private val http: HttpClient) : NotificationRep
     override suspend fun unreadCount() = http.getJson("notifications/unread_count/").optInt("count")
     override suspend fun markRead(id: Long) { http.post("notifications/$id/read/") }
     override suspend fun markAllRead() { http.post("notifications/read_all/") }
+    override suspend fun delete(id: Long) { http.delete("notifications/$id/") }
+    override suspend fun clearRead() = JSONObject(http.post("notifications/clear_read/")).optInt("deleted")
     override suspend fun myMatches() = http.getJson("matches/").optJSONArray("results").mapObjects { it.toMyMatch() }
     override suspend fun consent(matchId: Long) = JSONObject(http.post("matches/$matchId/consent/")).toMyMatch()
 }
@@ -116,18 +119,24 @@ class NotificationRepositoryImpl(private val http: HttpClient) : NotificationRep
 class ModerationRepositoryImpl(private val http: HttpClient) : ModerationRepository {
     override suspend fun summary() = http.getJson("mod/summary/").toModerationSummary()
 
-    override suspend fun pendingPosts(filter: String) = http.getJson("mod/posts/", mapOf("status" to filter)).let {
-        Page(it.optJSONArray("results").mapObjects { p -> p.toPost() }, null, it.optInt("count"))
+    private fun ListQuery.params() = mapOf("page" to page, "date_from" to dateFrom, "date_to" to dateTo)
+
+    private fun <T> JSONObject.page(q: ListQuery, f: (JSONObject) -> T) =
+        Page(optJSONArray("results").mapObjects(f), if (isNull("next")) null else q.page + 1, optInt("count"))
+
+    override suspend fun pendingPosts(filter: String, q: ListQuery) =
+        http.getJson("mod/posts/", mapOf("status" to filter) + q.params()).page(q) { it.toPost() }
+
+    override suspend fun deletePost(id: Long, note: String) {
+        http.post("mod/posts/$id/delete/", JSONObject().put("note", note))
     }
 
     override suspend fun reviewPost(id: Long, approve: Boolean, note: String) = JSONObject(
         http.post("mod/posts/$id/review/", JSONObject().put("action", if (approve) "approve" else "reject").put("note", note)),
     ).toPost()
 
-    override suspend fun matches(status: String, kind: String?) =
-        http.getJson("mod/matches/", mapOf("status" to status, "kind" to kind)).let {
-            Page(it.optJSONArray("results").mapObjects { m -> m.toMatchSummary() }, null, it.optInt("count"))
-        }
+    override suspend fun matches(status: String, kind: String?, q: ListQuery) =
+        http.getJson("mod/matches/", mapOf("status" to status, "kind" to kind) + q.params()).page(q) { it.toMatchSummary() }
 
     override suspend fun matchReview(id: Long) = http.getJson("mod/matches/$id/").toMatchReview()
 
@@ -135,7 +144,15 @@ class ModerationRepositoryImpl(private val http: HttpClient) : ModerationReposit
         http.post("mod/matches/$id/act/", JSONObject().put("action", decision.code).put("note", note)),
     ).toMatchReview()
 
-    override suspend fun reports() = http.getJson("mod/reports/").optJSONArray("results").mapObjects { it.toReport() }
+    override suspend fun reports(q: ListQuery) = http.getJson("mod/reports/", q.params()).page(q) { it.toReport() }
+
+    override suspend fun contactRequests(status: String, q: ListQuery) =
+        http.getJson("mod/contact-requests/", mapOf("status" to status) + q.params()).page(q) { it.toModContactRequest() }
+
+    override suspend fun actContact(id: Long, action: String, note: String, providerConsent: Boolean) = JSONObject(
+        http.post("mod/contact-requests/$id/act/", JSONObject().put("action", action).put("note", note)
+            .put("provider_consent", providerConsent)),
+    ).toModContactRequest()
 
     override suspend fun resolveReport(id: Long, hide: Boolean) = JSONObject(
         http.post("mod/reports/$id/resolve/", JSONObject().put("action", if (hide) "hide" else "dismiss")),

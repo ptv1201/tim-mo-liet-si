@@ -21,6 +21,6 @@ Học theo thứ tự:
 | [Bài 12](huong_dan/12_bao_mat_trien_khai_test.md) | Bảo mật, Nghị định 13, Docker, Caddy, kiểm thử |
 | [Bài 13](huong_dan/13_cau_hoi_bao_ve.md) | 30 câu hỏi hội đồng kèm gợi ý trả lời, kịch bản demo, bảng thuật ngữ |
 
-Số liệu nên nhớ: **90 test backend** (đã chạy, tất cả đạt), **25 test Android** (18 use case + 7 ViewModel), hơn **600.000** bản ghi, khoảng **1.470** cặp nghi trùng, ngưỡng hàng chờ **60** điểm.
+Số liệu nên nhớ: **94 test backend** (đã chạy, tất cả đạt), **25 test Android** (18 use case + 7 ViewModel), hơn **600.000** bản ghi, khoảng **1.470** cặp nghi trùng, ngưỡng hàng chờ **60** điểm.
 
 Báo cáo tuần 26/11/2026: [yêu cầu báo cáo tuần tới](bao_cao/YEU_CAU_BAO_CAO_TUAN.md) · [báo cáo xử lý góp ý](bao_cao/BAO_CAO_TUAN.md).

@@ -84,6 +84,7 @@ fun JSONObject.toPost() = Post(
     scamKeywords = str("scam_keywords"),
     externalSource = str("external_source"),
     externalUrl = str("external_url"),
+    reviewedAt = str("reviewed_at").take(16).replace("T", " "),
 )
 
 fun PostDraft.toJson(includeKind: Boolean): JSONObject {
@@ -146,7 +147,7 @@ fun JSONObject.toNotification(): AppNotification {
     return AppNotification(
         getLong("id"), str("kind"), str("title"), str("body"), optBoolean("is_read"),
         d.longOrNull("post_id"), d.longOrNull("match_id"), d.optBoolean("review"), date(str("created_at")),
-        d.longOrNull("contact_request_id"),
+        d.longOrNull("contact_request_id"), d.optString("mod_tab"),
     )
 }
 
@@ -160,12 +161,13 @@ fun JSONObject.toMyMatch(): MyMatch {
         otherPostId = if (other.str("type") == "post") other.longOrNull("id") else null,
         myConsent = optBoolean("my_consent"), contactShared = !isNull("contact_shared_at"),
         otherContactMode = str("other_contact_mode").ifBlank { "owner" }, nextSteps = optJSONArray("next_steps").strList(),
+        otherUrl = other.str("url"),
     )
 }
 
 fun JSONObject.toModerationSummary() = ModerationSummary(
     optInt("pending_posts"), optInt("pending_matches"), optInt("approved_unsent"), optInt("contact_requests"),
-    optInt("open_reports"), optInt("flagged_posts"), optInt("unverified_records"),
+    optInt("open_reports"), optInt("flagged_posts"), optInt("unverified_records"), optInt("contact_requests_waiting"),
 )
 
 fun JSONObject.toAppConfig(): AppConfig {

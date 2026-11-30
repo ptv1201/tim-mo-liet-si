@@ -79,6 +79,57 @@ def plausible_name(name: str) -> bool:
     return not any(" " + p in padded for p in _NOT_NAME_PHRASES)
 
 
+# Người đăng thường không viết "liệt sĩ X" mà kể theo quan hệ họ hàng: "tìm mộ ông nội tôi là Nguyễn Văn A",
+# "chú ruột cháu tên Lê Văn B", "ông cháu Trần Văn C", "bố tôi: Phạm Văn D", có khi gõ toàn chữ thường.
+_KIN_NAME = re.compile(
+    r"(?<![a-zà-ỹđ])(?:liệt sĩ|liệt sỹ|liet si|ls|mộ|mo|ông|ong|bà|bác|bac|chú|chu|cậu|cau|dượng|anh|em|bố|bo|cha|ba)(?![a-zà-ỹđ])"
+    r"(?:\s+(?:nội|noi|ngoại|ngoai|ruột|ruot|trai|họ|ho|cả|ca|út|ut|lớn|lon|thứ\s+\w+))*"
+    r"(?:\s+(?:của\s+|cua\s+)?(?:tôi|toi|cháu|chau|em|con|mình|minh|chúng tôi|chung toi|chúng cháu|nhà tôi|"
+    r"nha toi|gia đình tôi|gia dinh toi))?"
+    r"(?:\s+(?:có tên là|co ten la|tên là|ten la|tên|ten|họ tên|ho ten|là|la))?\s*[:\-]?\s*"
+    r"([a-zà-ỹđ]+(?:[ \t]+[a-zà-ỹđ]+){1,5})", re.I)
+# Chữ đứng ngay sau tên trong câu kể: gặp là dừng (VD "Nguyễn Văn An sinh năm 1950"). So khớp NGUYÊN DẤU, vì bỏ dấu
+# thì "tại" trùng tên "Tài", "hài" trùng "Hải", "có" trùng "Cờ". Chỉ thêm dạng không dấu khi không trùng tên người.
+_AFTER_NAME = set("""sinh quê que hy hi nhập nhap năm ở tại thuộc thuoc đơn liệt liet mất là của cua và tôi toi cháu
+chau đã được duoc hiện nay người nguoi đi bộ đội trong vào khi lúc ra mộ nghĩa nghia hài xã huyện huyen tỉnh
+tinh thôn có không khong""".split())
+_AFTER_NAME |= {"tên", "mến", "lâu", "chia", "sẻ", "kính", "trợ"}
+_KIN_MODIFIERS = {"nội", "ngoại", "ruột", "trai", "út"}
+# Họ viết CÓ DẤU: so nguyên dấu để "đang" không thành họ Đặng, "trân" thành Trần, "quản" thành Quan, "hổ" thành Hồ
+_SURNAMES_VI = set("""nguyễn trần lê phạm hoàng huỳnh phan vũ võ đặng bùi đỗ hồ ngô dương lý đinh lương trịnh đào mai
+cao lâm hà tạ chu tô đoàn vương trương lưu kiều thái quách lại tăng triệu đàm kim châu hứa nông lò lục mạc phùng khổng
+từ bế đồng nghiêm giang tống viên thân âu diệp ông la lã bạch cù điêu hàn hầu khúc lăng liêu mẫn ninh quan sầm tiêu
+ưng vi thạch lữ lư phí khuất nhâm""".split())
+_CONTACT_BEFORE = re.compile(r"(lien he|lh|sdt|so dien thoai|zalo|goi)\W*$")
+_KIN_LOWER = {"ông", "bà", "bác", "chú", "cậu", "dượng", "anh", "em", "bố", "cha", "con"}  # viết thường = xưng hô
+
+
+def _kin_name(text: str) -> str:
+    """Tên liệt sĩ đứng sau từ chỉ quan hệ họ hàng; chấp nhận cả chữ thường (trả về dạng Viết Hoa Đầu Chữ)."""
+    text = re.sub(r"(?i)\bhuy sinh\b", "hy sinh", text)  # lỗi gõ hay gặp: "Đỗ Hữu Thơm huy sinh 1972"
+    pos = 0
+    while m := _KIN_NAME.search(text, pos):
+        pos = m.start() + 1  # thử chồng lấn: "ông chú tôi Lê Văn B" -> bỏ "ông", thử tiếp từ "chú"
+        if _CONTACT_BEFORE.search(norm(text[max(0, m.start() - 25):m.start()])):
+            continue  # "liên hệ: anh Phạm Văn X" là người cần liên hệ, không phải liệt sĩ
+        words = []
+        for w in m.group(1).split():
+            if w.lower() in _AFTER_NAME:
+                break
+            words.append(w)
+        if not 2 <= len(words) <= 4 or norm(words[0]) not in VN_SURNAMES:
+            continue
+        if norm(words[0]) != words[0].lower() and words[0].lower() not in _SURNAMES_VI:
+            continue  # chữ có dấu nhưng không đúng dấu của họ nào
+        # "ông nội", "Ông ngoại": "Ông" cũng là họ, nhưng đây là từ xưng hô chứ không phải tên
+        if any(w.lower() in _KIN_MODIFIERS or w in _KIN_LOWER for w in words):
+            continue
+        name = " ".join(w[:1].upper() + w[1:].lower() for w in words)
+        if plausible_name(name):
+            return name
+    return ""
+
+
 def rule_extract(text: str) -> dict:
     """Trích thông tin bằng luật. Trả về dict entities (có thể rỗng)."""
     ent: dict = {}
@@ -99,6 +150,8 @@ def rule_extract(text: str) -> dict:
         if plausible_name(m.group(1)):
             ent["name"] = m.group(1).strip()
             break
+    if "name" not in ent and (kin := _kin_name(text)):
+        ent["name"] = kin
 
     if m := _BIRTH.search(text):
         ent["birth_year"] = int(m.group(1))
@@ -131,7 +184,9 @@ Schema:
  "hometown": string|null, "unit": string|null, "father_name": string|null, "mother_name": string|null,
  "cemetery": string|null, "grave_location": string|null, "death_place": string|null,
  "relevant": bool}
-"relevant" = false nếu văn bản không chứa thông tin giúp xác định liệt sĩ hoặc mộ (ví dụ lời chia buồn, cảm ơn)."""
+"relevant" = false nếu văn bản không chứa thông tin giúp xác định liệt sĩ hoặc mộ (ví dụ lời chia buồn, cảm ơn).
+"name" là họ tên LIỆT SĨ, kể cả khi người viết gọi theo quan hệ họ hàng ("ông nội tôi là…", "chú cháu tên…",
+"bác cả của tôi:…"); không lấy tên người đăng hay người cần liên hệ. Viết hoa chữ cái đầu mỗi chữ."""
 
 
 def llm_extract(text: str) -> dict | None:

@@ -10,6 +10,7 @@ import vn.timmolietsi.app.domain.model.MatchDecision
 import vn.timmolietsi.app.domain.model.MatchReview
 import vn.timmolietsi.app.domain.model.MatchSummary
 import vn.timmolietsi.app.domain.model.MatchingRun
+import vn.timmolietsi.app.domain.model.ModContactRequest
 import vn.timmolietsi.app.domain.model.ModerationSummary
 import vn.timmolietsi.app.domain.model.Page
 import vn.timmolietsi.app.domain.model.Post
@@ -23,6 +24,7 @@ import vn.timmolietsi.app.domain.model.User
 import vn.timmolietsi.app.domain.model.UserAction
 import vn.timmolietsi.app.domain.repository.AdminRepository
 import vn.timmolietsi.app.domain.repository.AuthRepository
+import vn.timmolietsi.app.domain.repository.ListQuery
 import vn.timmolietsi.app.domain.repository.ModerationRepository
 import vn.timmolietsi.app.domain.repository.PostRepository
 
@@ -73,13 +75,25 @@ class FakePostRepository : PostRepository {
 
 class FakeModerationRepository : ModerationRepository {
     override suspend fun summary() = ModerationSummary(pendingPosts = 2)
-    override suspend fun pendingPosts(filter: String) = Page(listOf(samplePost(1), samplePost(2)), null, 2)
+    /** 25 bài: trang 1 có 20, trang 2 có 5 (giống phân trang máy chủ) */
+    var totalPosts = 2
+    val queries = mutableListOf<ListQuery>()
+    override suspend fun pendingPosts(filter: String, q: ListQuery): Page<Post> {
+        queries += q
+        val ids = (1L..totalPosts).toList().drop((q.page - 1) * 20).take(20)
+        return Page(ids.map { samplePost(it) }, if (q.page * 20 < totalPosts) q.page + 1 else null, totalPosts)
+    }
     override suspend fun reviewPost(id: Long, approve: Boolean, note: String) =
         samplePost(id, review = if (approve) ReviewStatus.APPROVED else ReviewStatus.REJECTED)
-    override suspend fun matches(status: String, kind: String?) = Page(emptyList<MatchSummary>(), null, 0)
+    val deleted = mutableListOf<Long>()
+    override suspend fun deletePost(id: Long, note: String) { deleted += id }
+    override suspend fun matches(status: String, kind: String?, q: ListQuery) = Page(emptyList<MatchSummary>(), null, 0)
     override suspend fun matchReview(id: Long): MatchReview = error("không dùng trong test")
     override suspend fun decideMatch(id: Long, decision: MatchDecision, note: String): MatchReview = error("không dùng trong test")
-    override suspend fun reports() = emptyList<ReportItem>()
+    override suspend fun reports(q: ListQuery) = Page(emptyList<ReportItem>(), null, 0)
+    override suspend fun contactRequests(status: String, q: ListQuery) = Page(emptyList<ModContactRequest>(), null, 0)
+    override suspend fun actContact(id: Long, action: String, note: String, providerConsent: Boolean): ModContactRequest =
+        error("không dùng trong test")
     override suspend fun resolveReport(id: Long, hide: Boolean): ReportItem = error("không dùng trong test")
     override suspend fun verifyRecord(id: Long, status: String, note: String): MartyrRecord = error("không dùng trong test")
     var runs = 0
