@@ -2,6 +2,7 @@ package vn.timmolietsi.app.presentation.post
 
 import vn.timmolietsi.app.domain.model.GraveInfo
 import vn.timmolietsi.app.domain.model.MartyrInfo
+import vn.timmolietsi.app.domain.model.PendingAttachment
 import vn.timmolietsi.app.domain.model.PostDraft
 import vn.timmolietsi.app.domain.model.PostKind
 import vn.timmolietsi.app.domain.model.ProviderRole
@@ -25,6 +26,8 @@ data class EditPostState(
     val fields: Map<FormField, String> = emptyMap(),
     val saving: Boolean = false,
     val error: String? = null,
+    /** Ảnh / file đã chọn trong form, tải lên sau khi lưu bài */
+    val attachments: List<PendingAttachment> = emptyList(),
 ) {
     operator fun get(f: FormField) = fields[f].orEmpty()
 
@@ -60,11 +63,13 @@ sealed interface EditPostAction {
     data class Title(val v: String) : EditPostAction
     data class Body(val v: String) : EditPostAction
     data class Set(val f: FormField, val v: String) : EditPostAction
+    data class AddAttachments(val items: List<PendingAttachment>) : EditPostAction
+    data class RemoveAttachment(val index: Int) : EditPostAction
     data object Save : EditPostAction
 }
 
 sealed interface EditPostEffect {
-    data class Saved(val id: Long, val pendingReview: Boolean) : EditPostEffect
+    data class Saved(val id: Long, val pendingReview: Boolean, val uploadErrors: List<String> = emptyList()) : EditPostEffect
 }
 
 class EditPostViewModel(
@@ -83,6 +88,10 @@ class EditPostViewModel(
             is EditPostAction.Title -> setState { copy(title = action.v) }
             is EditPostAction.Body -> setState { copy(body = action.v) }
             is EditPostAction.Set -> setState { copy(fields = fields + (action.f to action.v)) }
+            is EditPostAction.AddAttachments -> setState { copy(attachments = (attachments + action.items).distinct()) }
+            is EditPostAction.RemoveAttachment -> setState {
+                copy(attachments = attachments.filterIndexed { i, _ -> i != action.index })
+            }
             EditPostAction.Save -> save()
         }
     }
@@ -148,8 +157,11 @@ class EditPostViewModel(
         setState { copy(saving = true, error = null) }
         launch(onError = { e -> setState { copy(saving = false, error = e.message) } }) {
             val saved = savePost(s.editId, toDraft(s))
-            setState { copy(saving = false) }
-            emit(EditPostEffect.Saved(saved.id, saved.reviewStatus != vn.timmolietsi.app.domain.model.ReviewStatus.APPROVED))
+            // Bài đã lưu rồi mới tải ảnh/file: lỗi tải một file không làm mất bài
+            val errors = uploadAttachments(posts, saved.id, s.attachments)
+            setState { copy(saving = false, attachments = emptyList()) }
+            emit(EditPostEffect.Saved(saved.id, saved.reviewStatus != vn.timmolietsi.app.domain.model.ReviewStatus.APPROVED,
+                errors))
         }
     }
 }

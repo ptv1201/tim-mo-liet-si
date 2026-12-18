@@ -1,0 +1,10 @@
+\documentclass[../DoAn.tex]{subfiles}
+\begin{document}
+
+Bảng~\ref{tab:luat-m} và Bảng~\ref{tab:luat-d} liệt kê toàn bộ danh mục luật của hệ thống. Danh mục được sinh tự động từ tệp \code{backend/matching/rules.py} nên luôn khớp với mã nguồn; tác dụng (con số cụ thể), nguyên nhân và căn cứ đầy đủ của từng luật được ghi trong tệp đó và hiển thị cho kiểm duyệt viên qua \code{GET /api/rules/}. Các căn cứ là văn bản pháp luật cần được đối chiếu với bản gốc trước khi sử dụng chính thức\doichieu.
+
+\input{sinh_tu_dong/bang_luat_M}
+
+\input{sinh_tu_dong/bang_luat_D}
+
+\end{document}

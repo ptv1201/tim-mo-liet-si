@@ -1,0 +1,69 @@
+\documentclass[../DoAn.tex]{subfiles}
+\begin{document}
+
+Chương 2 đã xác định các yêu cầu, trong đó khó nhất là so khớp tự động có giải thích, xử lý tên và địa danh tiếng Việt, và đọc thông tin từ văn bản tự do, ảnh. Chương này trình bày nền tảng lý thuyết cho từng yêu cầu (Mục~\ref{section:3.1}--\ref{section:3.3}) và các công nghệ được chọn kèm phương án thay thế (Mục~\ref{section:3.4}).
+
+\section{Bài toán so khớp bản ghi}
+\label{section:3.1}
+
+So khớp bản ghi (record linkage, entity resolution) là bài toán tìm các bản ghi khác nhau cùng mô tả một thực thể thật~\cite{christen2012}; trong đồ án, thực thể là một liệt sĩ, còn bản ghi là bài đăng, dòng danh sách mộ, hồ sơ trang tình nguyện. Quy trình chuẩn gồm bốn bước: \emph{chuẩn hóa} các cách viết về một dạng chung; \emph{tìm ứng viên} (blocking) để chỉ so mỗi bản ghi với một tập nhỏ thay vì toàn bộ kho, vì so mọi cặp trong kho $N \approx 9{,}5\times10^5$ bản ghi cần khoảng $4{,}5\times10^{11}$ phép so; \emph{so sánh} từng trường rồi gộp thành điểm; và \emph{phân loại} theo ngưỡng, có vùng giữa dành cho người xem.
+
+Fellegi và Sunter~\cite{fellegi1969} đưa ra khung lý thuyết cho bước so sánh: với $m_k = P(\gamma_k = 1 \mid M)$ và $u_k = P(\gamma_k = 1 \mid U)$ là xác suất trường $k$ trùng khi hai bản ghi thật sự khớp và khi không khớp, trọng số của trường $k$ là
+\begin{equation}\label{eq:fs}
+w_k = \log_2\frac{m_k}{u_k}.
+\end{equation}
+Công thức~\eqref{eq:fs} cho thấy trường hiếm khi trùng ngẫu nhiên (tên đệm, phiên hiệu trung đoàn) mang nhiều thông tin hơn trường hay trùng (họ ``Nguyễn''). Đồ án dùng ý tưởng này để định trọng số nhưng không ước lượng $m_k, u_k$ trực tiếp vì chưa có đủ cặp gán nhãn; thay vào đó dùng trung bình có trọng số chuẩn hóa, mỗi trọng số có căn cứ thống kê (Mục~\ref{section:5.3}). Phương án học máy có giám sát cần hàng nghìn cặp gán nhãn và khó giải thích; phương án hỏi trực tiếp mô hình ngôn ngữ lớn tốn chi phí cho hàng trăm ứng viên mỗi bài và kết quả không ổn định. Chấm điểm bằng luật được chọn vì đáp ứng yêu cầu giải thích được.
+
+Độ giống chuỗi dựa trên khoảng cách Levenshtein~\cite{levenshtein1966}, tức số phép thêm, xóa, sửa ký tự ít nhất để biến chuỗi này thành chuỗi kia. Thư viện RapidFuzz~\cite{rapidfuzz} tính
+\begin{equation}\label{eq:ratio}
+\mathrm{ratio}(x,y) = 100\left(1 - \frac{d_{\mathrm{ind}}(x,y)}{|x|+|y|}\right),
+\end{equation}
+với $d_{\mathrm{ind}}$ là khoảng cách chỉ gồm phép thêm và xóa; hàm \code{token\_set\_ratio} so tập từ, không phụ thuộc thứ tự, dùng cho huyện, xã, nghĩa trang. PostgreSQL cung cấp độ giống trigram cùng chỉ mục qua \code{pg\_trgm}~\cite{pgtrgm} để tìm nhanh tên gần giống. Các độ đo này coi mọi ký tự như nhau nên không phù hợp nguyên trạng với tên Việt: ``Nguyễn Văn An'' và ``Nguyễn Văn Anh'' có ratio khoảng 96 nhưng là hai tên khác nhau.
+
+Chất lượng được đo bằng
+\begin{equation}\label{eq:prf}
+P = \frac{TP}{TP+FP}, \qquad R = \frac{TP}{TP+FN}, \qquad F_1 = \frac{2PR}{P+R}.
+\end{equation}
+Precision $P$ cho biết tỷ lệ gợi ý đúng, recall $R$ cho biết tỷ lệ cặp đúng tìm ra được. Vì gợi ý sai gây hy vọng giả cho gia đình liệt sĩ, đồ án ưu tiên precision và bù recall bằng chế độ quét kỹ có người xem.
+
+\section{Xử lý tên và địa danh tiếng Việt}
+\label{section:3.2}
+
+Một chữ có dấu có hai cách biểu diễn Unicode~\cite{unicode-uax15}: dạng gộp NFC và dạng tách NFD. Bỏ dấu được thực hiện bằng cách đổi ``đ'' thành ``d'', chuyển sang NFD, loại các dấu đi kèm, đổi chữ thường và gộp khoảng trắng; nhờ đó tìm kiếm không cần gõ dấu. Vì bỏ dấu làm ``Tám'', ``Tâm'', ``Tam'' trở thành một, hệ thống giữ thêm dạng có dấu để phân biệt khi chấm điểm, và so riêng phần chữ cái với dấu thanh để ``thủy'' và ``thuỷ'' (khác vị trí đặt dấu) vẫn là một tiếng.
+
+Theo Điều 26 Bộ luật Dân sự 2015~\cite{blds2015}, tên gồm họ, chữ đệm và tên. Chữ cuối là phần định danh, khác một chữ cái là tên khác; họ tập trung vào số ít họ lớn nên trùng họ ít thông tin; chữ đệm phân biệt người khi họ và tên trùng nhau, nhưng giấy tờ có thể ghi thiếu chữ đệm nên ``thiếu'' khác với ``khác''. Về địa danh, nhiều tỉnh được hợp nhất sau năm 1975 rồi tách lại, Hà Tây nhập vào Hà Nội năm 2008~\cite{nq15_2008}, và từ ngày 01/07/2025 cả nước còn 34 tỉnh, thành~\cite{nq202_2025}. Hệ quả quan trọng là \emph{cùng tỉnh mới chưa chắc cùng quê}: Thái Bình và Hưng Yên nay cùng một tỉnh nhưng thời kháng chiến là hai tỉnh riêng (Mục~\ref{section:5.2}). Biểu thức chính quy được dùng để nhận năm hợp lệ, quy đổi phiên hiệu đơn vị (``Trung đoàn 24'', ``E24'' cùng thành \code{e24}), che số điện thoại, email và trích xuất thông tin.
+
+\section{Trích xuất thông tin và mô hình ngôn ngữ lớn}
+\label{section:3.3}
+
+Có ba hướng trích xuất thông tin từ văn bản và ảnh: \emph{dựa trên luật} (miễn phí, xác định nhưng bỏ sót cách viết chưa gặp), \emph{OCR truyền thống} như Tesseract (đọc tốt chữ in rõ nhưng kém với ảnh chụp nghiêng, bảng nhiều cột, chỉ trả chữ thô) và \emph{mô hình ngôn ngữ lớn đa phương thức} (đọc được bảng danh sách, giấy báo tử và trả JSON theo lược đồ). Đồ án kết hợp: luật luôn chạy trước; DeepSeek~\cite{deepseek} chỉ được gọi khi luật bắt được quá ít hoặc để đọc ảnh. Rủi ro ``ảo giác'' được kiểm soát bằng \code{temperature = 0}, dặn mô hình để trống khi không chắc, kiểm tra lại kết quả, loại các trường có dấu hiệu đoán (``\ldots'', ``?'', ``không rõ''), ưu tiên kết quả của luật, và khi đọc ảnh chỉ gửi tiêu đề bài để mô hình không chép chữ trong bài sang. Dữ liệu cá nhân được che trước khi gửi. Hàm băm SHA-256~\cite{fips180-4} được dùng làm dấu vân tay nội dung để mỗi bài, mỗi ảnh chỉ xử lý một lần và dòng dữ liệu nguồn không đổi thì không ghi lại.
+
+\section{Công nghệ sử dụng}
+\label{section:3.4}
+
+Bảng~\ref{tab:chon-cong-nghe} tóm tắt các lựa chọn công nghệ, phương án thay thế và lý do.
+
+\begin{table}[H]
+\centering\small
+\caption{Lựa chọn công nghệ và phương án thay thế}
+\label{tab:chon-cong-nghe}
+\begin{tabularx}{\textwidth}{@{}p{2.4cm}p{3.1cm}p{2.8cm}X@{}}
+\toprule
+\textbf{Yêu cầu} & \textbf{Lựa chọn} & \textbf{Thay thế} & \textbf{Lý do} \\ \midrule
+Máy chủ, API & Django 5.1, DRF 3.15~\cite{django,drf} & FastAPI, Spring Boot, Express & Hệ sinh thái xử lý dữ liệu của Python; có sẵn ORM, migration, trang quản trị; serializer kiểm soát trường trả ra, chống lộ liên hệ \\
+So sánh chuỗi & RapidFuzz~\cite{rapidfuzz} & python-Levenshtein, jellyfish & Cài đặt C++, nhanh khi mỗi bài chấm hàng trăm ứng viên \\
+Cơ sở dữ liệu & SQLite (WAL) khi phát triển; PostgreSQL 16 + \code{pg\_trgm} & MySQL; Elasticsearch & SQLite không cần cài đặt; PostgreSQL phục vụ đồng thời và tìm tên gần giống mà không cần máy tìm kiếm riêng \\
+Thu thập & Selenium~\cite{selenium} + Chrome & requests + BeautifulSoup; Playwright & Trang nguồn vẽ bằng JavaScript hoặc cần đăng nhập; requests chỉ đọc HTML tĩnh \\
+AI (tùy chọn) & DeepSeek API & GPT, Gemini, Tesseract & Giá thấp, có JSON mode và đọc ảnh; hệ thống chạy đủ khi không có khóa \\
+Ứng dụng & Kotlin 2.2, Jetpack Compose~\cite{compose} & Flutter, React Native & Android chiếm phần lớn thị phần; giao diện khai báo dễ thống nhất chữ lớn, nút lớn \\
+Kiến trúc ứng dụng & Clean Architecture~\cite{martin2017,android-arch} + MVI & MVVM thông thường & Tầng domain kiểm thử được không cần thiết bị; mỗi màn hình một nguồn trạng thái \\
+Triển khai & Docker Compose~\cite{docker}, Gunicorn, Caddy~\cite{caddy} & Nginx + Certbot & Một lệnh dựng đủ hệ thống; Caddy tự cấp, gia hạn HTTPS \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Django ánh xạ model sang bảng qua ORM nên tham số truy vấn luôn tách khỏi câu lệnh SQL, đáp ứng yêu cầu chống chèn mã. Django REST Framework bổ sung serializer khai báo rõ trường được trả ra, lớp phân quyền kiểm tra ở máy chủ và giới hạn tần suất. Ứng dụng theo Clean Architecture với ba tầng \emph{domain} (mô hình, interface repository, use case viết bằng Kotlin thuần), \emph{data} (cài đặt repository bằng API) và \emph{presentation} (màn hình, ViewModel); phụ thuộc chỉ hướng vào domain. Mỗi ViewModel theo mẫu MVI: một trạng thái bất biến, nhận hành động từ giao diện, phát sự kiện một lần.
+
+Chương này đã trình bày lý thuyết so khớp bản ghi, kỹ thuật xử lý tên và địa danh tiếng Việt, cách dùng mô hình ngôn ngữ lớn có kiểm soát và các lựa chọn công nghệ. Chương tiếp theo trình bày cách kết hợp chúng trong thiết kế và xây dựng hệ thống.
+
+\end{document}

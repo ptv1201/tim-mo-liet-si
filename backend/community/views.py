@@ -21,7 +21,7 @@ from .search import apply_filters, apply_text_query
 from .notify import notify, notify_moderators_new_post
 from .serializers import (
     CommentSerializer, ContactRequestSerializer, LoginSerializer, MeSerializer, MyMatchSerializer, NotificationSerializer,
-    PostImageSerializer, PostSerializer, RegisterSerializer,
+    PostFileSerializer, PostImageSerializer, PostSerializer, RegisterSerializer,
 )
 
 User = get_user_model()
@@ -101,7 +101,7 @@ class PostViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        qs = Post.objects.select_related("author__profile").prefetch_related("images").annotate(
+        qs = Post.objects.select_related("author__profile").prefetch_related("images", "files").annotate(
             comment_count=Count("comments", filter=Q(comments__is_hidden=False))
         )
         # Công khai: chỉ bài đã duyệt và không bị ẩn. Tác giả luôn thấy bài của mình; kiểm duyệt viên thấy tất cả.
@@ -182,6 +182,53 @@ class PostViewSet(viewsets.ModelViewSet):
         s.is_valid(raise_exception=True)
         s.save(post=post)
         return Response(s.data, status=status.HTTP_201_CREATED)
+
+    FILE_EXT = (".xlsx", ".csv", ".xls", ".pdf", ".doc", ".docx", ".txt", ".ods", ".odt")
+    MAX_FILE_BYTES = 20 * 1024 * 1024
+
+    @action(detail=True, methods=["post"], parser_classes=[MultiPartParser, FormParser],
+            permission_classes=[permissions.IsAuthenticated])
+    def files(self, request, pk=None):
+        """Người đăng đính kèm file (danh sách Excel/CSV, giấy tờ PDF/Word). Bảng tính có danh sách liệt sĩ được
+        nạp khi bài đã duyệt (luật D13); file khác chỉ lưu để người xem tải về."""
+        import hashlib
+        from .models import PostFile
+        post = self.get_object()
+        if post.author_id != request.user.pk:
+            return Response(status=status.HTTP_403_FORBIDDEN)
+        f = request.FILES.get("file")
+        if not f:
+            return Response({"detail": "Chưa chọn file."}, status=status.HTTP_400_BAD_REQUEST)
+        if not f.name.lower().endswith(self.FILE_EXT):
+            return Response({"detail": "Chỉ nhận file Excel, CSV, PDF, Word."}, status=status.HTTP_400_BAD_REQUEST)
+        if f.size > self.MAX_FILE_BYTES:
+            return Response({"detail": "File lớn hơn 20 MB."}, status=status.HTTP_400_BAD_REQUEST)
+        if post.files.count() >= 5:
+            return Response({"detail": "Tối đa 5 file mỗi bài."}, status=status.HTTP_400_BAD_REQUEST)
+        data = f.read()
+        h = hashlib.sha256(data).hexdigest()
+        if post.files.filter(content_hash=h).exists():
+            return Response({"detail": "File này đã đính kèm bài rồi."}, status=status.HTTP_400_BAD_REQUEST)
+        from django.core.files.base import ContentFile
+        pf = PostFile(post=post, original_name=f.name[:255], size=len(data), content_hash=h)
+        pf.file.save(f.name[-100:], ContentFile(data), save=True)
+        return Response(PostFileSerializer(pf, context={"request": request}).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], url_path="files/remove", permission_classes=[permissions.IsAuthenticated])
+    def remove_file(self, request, pk=None):
+        """{"file_id": n}: người đăng gỡ file đính kèm (kèm các bản ghi đã nạp từ file đó)."""
+        from matching.attachments import ATTACH_SOURCE
+        from matching.models import MartyrRecord
+        post = self.get_object()
+        if post.author_id != request.user.pk:
+            return Response(status=status.HTTP_403_FORBIDDEN)
+        pf = post.files.filter(pk=request.data.get("file_id")).first()
+        if pf is None:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        MartyrRecord.objects.filter(source=ATTACH_SOURCE, source_ref__startswith=f"p{post.pk}-f{pf.pk}-").delete()
+        pf.file.delete(save=False)
+        pf.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=False, methods=["post"], permission_classes=[permissions.IsAuthenticated])
     def parse(self, request):

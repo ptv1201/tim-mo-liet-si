@@ -37,3 +37,11 @@ crawl_data/
 
 # Phiên đăng nhập Chrome của crawler Facebook
 crawler/.chrome-profile/
+
+# Thư mục dữ liệu trên máy chủ (bản triển khai SQLite)
+/data/
+*.sqlite3-shm
+*.sqlite3-wal
+crawler/crawl_log.txt
+# Bản giải nén cũ của zip Overleaf (nguồn thật ở bao_cao/do_an_latex)
+bao_cao/do_an_latex_overleaf/

@@ -1,0 +1,343 @@
+\documentclass[a4paper,13pt,3p,twoside]{report}
+\usepackage{scrextend}
+\changefontsizes{13pt}
+\usepackage[utf8]{vietnam}
+\usepackage[top=2cm, bottom=2cm, left=3.5cm, right=2.5cm]{geometry}
+
+\usepackage{graphicx} % Cho phép chèn hỉnh ảnh
+\usepackage{fancybox} % Tạo khung box
+\usepackage{indentfirst} % Thụt đầu dòng ở dòng đầu tiên trong đoạn
+\usepackage{amsthm} % Cho phép thêm các môi trường định nghĩa
+\usepackage{latexsym} % Các kí hiệu toán học
+\usepackage{amsmath} % Hỗ trợ một số biểu thức toán học
+\usepackage{amssymb} % Bổ sung thêm kí hiệu về toán học
+\usepackage{amsbsy} % Hỗ trợ các kí hiệu in đậm
+\usepackage{times} % Chọn font Time New Romans
+\usepackage{array} % Tạo bảng array
+\usepackage{enumitem} % Cho phép thay đổi kí hiệu của list
+\usepackage{subfiles} % Chèn các file nhỏ, giúp chia các chapter ra nhiều file hơn
+\usepackage{titlesec} % Giúp chỉnh sửa các tiêu đề, đề mục như chương, phần,..
+\usepackage{titletoc}
+\usepackage{chngcntr} % Dùng để thiết lập lại cách đánh số caption,..
+\usepackage{pdflscape} % Đưa các bảng có kích thước đặt theo chiều ngang giấy
+\usepackage{afterpage}
+\usepackage[ruled,vlined]{algorithm2e}  % Hỗ trợ viết các giải thuật
+\usepackage{capt-of} % Cho phép sử dụng caption lớn đối với landscape page
+\usepackage{multirow} % Merge cells
+\usepackage{fancyhdr} % Cho phép tùy biến header và footer
+\usepackage{appendix}
+
+\usepackage[font=small,labelfont=bf]{caption}
+
+\usepackage{listings}
+\usepackage{float}
+\usepackage{subcaption}
+\usepackage{xurl}
+
+\usepackage[nonumberlist, nopostdot, nogroupskip, acronym]{glossaries}
+\usepackage{glossary-superragged}
+\setglossarystyle{superraggedheaderborder}
+\usepackage{setspace}
+\usepackage{parskip}
+
+% package content table
+\usepackage{tocbasic}
+
+% ===================================================  Gói bổ sung cho đồ án này
+\usepackage{booktabs,longtable,tabularx,makecell} % Bảng
+\usepackage[table]{xcolor}
+\definecolor{xanh}{HTML}{1F5C99}
+\definecolor{nen}{HTML}{F4F6F8}
+\definecolor{vien}{HTML}{9AA5B1}
+\definecolor{loi}{HTML}{CF222E}
+\usepackage{tikz} % Vẽ sơ đồ (use case, kiến trúc, ERD, trạng thái)
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric,shapes.multipart,fit,calc,backgrounds}
+\usepackage{pgfplots}\pgfplotsset{compat=1.17} % Biểu đồ kết quả đánh giá
+% Kiểu vẽ UML dùng chung
+\tikzset{
+  >=Stealth,
+  actor/.pic={\draw[line width=0.7pt] (0,0.62) circle (0.17); \draw[line width=0.7pt] (0,0.45)--(0,-0.05);
+    \draw[line width=0.7pt] (-0.3,0.27)--(0.3,0.27); \draw[line width=0.7pt] (0,-0.05)--(-0.22,-0.45);
+    \draw[line width=0.7pt] (0,-0.05)--(0.22,-0.45);},
+  uc/.style={draw,ellipse,minimum width=3.4cm,minimum height=0.8cm,align=center,font=\footnotesize,inner sep=1pt,fill=white},
+  hethong/.style={draw,rounded corners=2pt,inner sep=10pt},
+  hd/.style={draw,rounded corners=6pt,fill=nen,align=center,font=\footnotesize,minimum height=0.75cm,text width=3.2cm},
+  qd/.style={draw,diamond,aspect=2.2,fill=white,align=center,font=\scriptsize,inner sep=1pt},
+  tt/.style={draw,rounded corners=8pt,fill=nen,align=center,font=\footnotesize,minimum height=0.8cm,minimum width=2.2cm},
+  goi/.style={draw,fill=nen,align=center,font=\footnotesize,minimum height=0.9cm,minimum width=3cm},
+  bat/.style={circle,fill=black,minimum size=7pt,inner sep=0pt},
+  ket/.style={circle,draw,double,double distance=1.5pt,fill=black,minimum size=6pt,inner sep=0pt},
+  phuthuoc/.style={->,dashed},
+}
+\usepackage[most]{tcolorbox}
+\lstset{basicstyle=\ttfamily\footnotesize,breaklines=true,frame=single,rulecolor=\color{vien},
+  backgroundcolor=\color{nen},columns=fullflexible,keepspaces=true,showstringspaces=false}
+\setlist{itemsep=2pt,topsep=4pt}
+
+\newcommand{\code}[1]{\texttt{#1}}
+% Đánh dấu chỗ cần đối chiếu nguồn trước khi nộp; kiểm tra xong thì đổi thành: \renewcommand{\doichieu}{}
+\newcommand{\doichieu}{\textsuperscript{\color{loi}\scriptsize[cần đối chiếu]}}
+% Ảnh chụp màn hình: chưa có file thì hiện khung giữ chỗ
+\newcommand{\hinhchup}[3][0.3\textwidth]{%
+  \IfFileExists{Hinhve/#2}{\fbox{\includegraphics[width=\dimexpr#1-2\fboxsep-2\fboxrule\relax]{Hinhve/#2}}}%
+  {\fbox{\parbox[c][0.42\textheight][c]{#1}{\centering\small\color{vien}%
+    Ảnh chụp màn hình\\[4pt]\texttt{Hinhve/\detokenize{#2}}\\[4pt]#3}}}}
+% Một luật trong phụ lục
+\newcommand{\luat}[7]{%
+  \begin{tcolorbox}[colback=white,colframe=vien,breakable,left=5pt,right=5pt,top=3pt,bottom=3pt,arc=1pt,
+    title={\textbf{#1.} #2},coltitle=black,colbacktitle=nen,fonttitle=\small]
+  \small\setstretch{1.05}\setlength{\parskip}{3pt}
+  \textbf{Tác dụng.} #3\par
+  \textbf{Nguyên nhân.} #4\par
+  \textbf{Căn cứ.} #5\par
+  \textbf{Loại căn cứ:} #6. \textbf{Vị trí trong mã nguồn:} \texttt{#7}
+  \end{tcolorbox}}
+% Đặc tả use case
+% Dùng: \begin{dactauc}{Tên use case}{\label{tab:...}} Hàng & Nội dung \\ ... \end{dactauc}
+\newenvironment{dactauc}[2]{\small\setstretch{1.15}%
+  \begin{longtable}{@{}>{\bfseries\raggedright\arraybackslash}p{3.2cm}p{11.3cm}@{}}
+  \caption{Đặc tả use case ``#1''}#2\\ \toprule\endfirsthead
+  \toprule\endhead \bottomrule\endfoot}
+  {\end{longtable}\normalsize\onehalfspacing}
+
+% ===================================================
+
+\usepackage[backend=bibtex,style=ieee]{biblatex}  %backend=biber is 'better'
+% Cho phép ngắt dòng trong URL của tài liệu tham khảo
+\setcounter{biburlnumpenalty}{100}\setcounter{biburlucpenalty}{100}\setcounter{biburllcpenalty}{100}
+
+\renewcommand\appendixname{PHỤ LỤC}
+\renewcommand\appendixpagename{PHỤ LỤC}
+\renewcommand\appendixtocname{PHỤ LỤC}
+
+\addbibresource{Danh_sach_tai_lieu_tham_khao.bib} % chèn file chứa danh mục tài liệu tham khảo vào
+
+\input{Tu_viet_tat}
+
+% ===================================================
+
+
+\fancypagestyle{plain}{%
+\fancyhf{} % clear all header and footer fields
+\fancyfoot[RO,RE]{\thepage} %RO=right odd, RE=right even
+\renewcommand{\headrulewidth}{0pt}
+\renewcommand{\footrulewidth}{0pt}}
+
+\setlength{\headheight}{18pt}
+\setlength{\emergencystretch}{3em} % cho phép giãn dòng khi có từ dài (đường dẫn, tên hàm) để không tràn lề
+
+\def \TITLE{ĐỒ ÁN TỐT NGHIỆP}
+\def \AUTHOR{PHẠM THƯỜNG VI}
+
+% ===================================================
+\titleformat
+    {\chapter} % command
+    [hang] % shape
+    {\centering\bfseries} % format
+    {CHƯƠNG \thechapter.\ } % label
+    {0pt} %sep
+    {} % before
+    [] % after
+\titlespacing*{\chapter}{0pt}{-20pt}{20pt}
+
+\titleformat
+    {\section} % command
+    [hang] % shape
+    {\bfseries} % format
+    {\thechapter.\arabic{section}\ \ \ \ } % label
+    {0pt} %sep
+    {} % before
+    [] % after
+\titlespacing{\section}{0pt}{\parskip}{0.5\parskip}
+
+\titleformat
+    {\subsection} % command
+    [hang] % shape
+    {\bfseries} % format
+    {\thechapter.\arabic{section}.\arabic{subsection}\ \ \ \ } % label
+    {0pt} %sep
+    {} % before
+    [] % after
+\titlespacing{\subsection}{30pt}{\parskip}{0.5\parskip}
+
+\renewcommand\thesubsubsection{\alph{subsubsection}}
+\titleformat
+    {\subsubsection} % command
+    [hang] % shape
+    {\bfseries} % format
+    {\alph{subsubsection}, \ } % label
+    {0pt} %sep
+    {} % before
+    [] % after
+\titlespacing{\subsubsection}{50pt}{\parskip}{0.5\parskip}
+
+
+% ===================================================
+\usepackage{hyperref}
+\hypersetup{pdfborder = {0 0 0}} %
+\hypersetup{pdftitle={\TITLE},
+	pdfauthor={\AUTHOR}}
+
+\usepackage[all]{hypcap} % Cho phép tham chiếu chính xác đến hình ảnh và bảng biểu
+
+\graphicspath{{figures/}{../figures/}} % Thư mục chứa các hình ảnh
+
+\counterwithin{figure}{chapter} % Đánh số hình ảnh kèm theo chapter. Ví dụ: Hình 1.1, 1.2,..
+
+\title{\bf \TITLE}
+\author{\AUTHOR}
+
+\setcounter{secnumdepth}{3} % Cho phép subsubsection trong report
+% \setcounter{tocdepth}{3} % Chèn subsubsection vào bảng mục lục
+
+\theoremstyle{definition}
+\newtheorem{example}{Ví dụ}[chapter] % Định nghĩa môi trường ví dụ
+
+\onehalfspacing
+%Khoảng cách xuống dòng
+\setlength{\parskip}{6pt}
+%Lùi đầu dòng
+\setlength{\parindent}{15pt}
+
+
+
+% =========================== BODY ===============
+\begin{document}
+\subfile{Bia} % Phần bìa
+\subfile{Bia_lot} % Phần bìa
+
+% ===================================================
+\pagenumbering{roman}
+
+\newpage
+\pagenumbering{gobble}
+\subfile{Chuong/0_2_Loi_cam_on.tex}
+
+\newpage
+\pagenumbering{gobble}
+\subfile{Chuong/0_3_Tom_tat_noi_dung.tex}
+
+\newpage
+\pagenumbering{gobble}
+\subfile{Chuong/0_4_Tom_tat_noi_dung_English.tex}
+
+% ===================================================
+\newpage
+\pagenumbering{roman} % Xóa page numbering ở cuối trang
+\renewcommand*\contentsname{MỤC LỤC}
+
+\titlecontents{chapter}
+    [0.0cm]             % left margin
+    {\bfseries\vspace{0.3cm}}                  % above code
+    {{\bfseries{\scshape}
+    CHƯƠNG \thecontentslabel.\ }}
+    % numbered format
+    {}         % unnumbered format
+    {\titlerule*[0.3pc]{.}\contentspage}         % filler-page-format, e.g dots
+
+
+\titlecontents{section}
+    [0.0cm]             % left margin
+    {\vspace{0.3cm}}                  % above code
+    {\thecontentslabel \ } % numbered format
+    {}         % unnumbered format
+    {\titlerule*[0.3pc]{.}\contentspage}         % filler-page-format, e.g dots
+
+\titlecontents{subsection}
+    [1.0cm]             % left margin
+    {\vspace{0.3cm}}                  % above code
+    {\thecontentslabel \ } % numbered format
+    {}         % unnumbered format
+    {\titlerule*[0.3pc]{.}\contentspage}         % filler-page-format, e.g dots
+
+ % Tạo mục lục tự động
+\addtocontents{toc}{\protect\thispagestyle{empty}}
+\tableofcontents
+\thispagestyle{empty}
+\cleardoublepage
+
+%Tạo danh mục hình vẽ.
+\renewcommand{\listfigurename}{DANH MỤC HÌNH VẼ}
+{\let\oldnumberline\numberline
+\renewcommand{\numberline}{Hình~\oldnumberline}
+\listoffigures}
+\newpage
+
+
+ %Tạo danh mục bảng biểu.
+\renewcommand{\listtablename}{DANH MỤC BẢNG BIỂU}
+{\let\oldnumberline\numberline
+\renewcommand{\numberline}{Bảng~\oldnumberline}
+\listoftables}
+
+\glsaddall
+ \renewcommand*{\glossaryname}{Danh sách thuật ngữ}
+\renewcommand*{\acronymname}{DANH MỤC THUẬT NGỮ VÀ TỪ VIẾT TẮT}
+\renewcommand*{\entryname}{Thuật ngữ}
+\renewcommand*{\descriptionname}{Ý nghĩa}
+\printnoidxglossaries
+
+% ===================================================
+
+
+\newpage
+\pagenumbering{arabic}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[RE, LO]{\small\leftmark}
+\fancyfoot[RE, LO]{\thepage}
+
+\chapter{GIỚI THIỆU ĐỀ TÀI}
+\label{chapter:Introduction}
+\subfile{Chuong/1_Gioi_thieu} % Phần mở đầu
+
+\newpage
+\chapter{KHẢO SÁT VÀ PHÂN TÍCH YÊU CẦU}
+\label{chapter:Related_works}
+\subfile{Chuong/2_Khao_sat}
+
+
+\newpage
+\chapter{NỀN TẢNG LÝ THUYẾT VÀ CÔNG NGHỆ SỬ DỤNG}
+\label{chapter:Methodology}
+\subfile{Chuong/3_Cong_nghe}
+
+\newpage
+\chapter{PHÂN TÍCH THIẾT KẾ, TRIỂN KHAI VÀ ĐÁNH GIÁ HỆ THỐNG}
+\label{chapter:Experiment}
+\subfile{Chuong/4_Ket_qua_thuc_nghiem}
+
+\newpage
+\chapter{CÁC GIẢI PHÁP VÀ ĐÓNG GÓP NỔI BẬT}
+\label{chapter:SolutionAndContribution}
+\subfile{Chuong/5_Giai_phap_dong_gop}
+\newpage
+\chapter{KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN}
+\label{chapter:conclusion}
+\subfile{Chuong/6_Ket_luan}
+
+
+% ===================================================
+\newpage
+\renewcommand\bibname{TÀI LIỆU THAM KHẢO}
+\printbibliography
+\phantomsection\addcontentsline{toc}{chapter}{TÀI LIỆU THAM KHẢO}
+
+\appendixpage
+\appendices
+\addappheadtotoc
+
+\titleformat{\chapter}[hang]{\centering\bfseries}{ \thechapter.\ }{0pt}{}[]
+\titlespacing*{\chapter}{0pt}{-20pt}{20pt}
+
+\titlecontents{chapter}
+    [0.0cm]             % left margin
+    {\bfseries\vspace{0.3cm}}                  % above code
+    {{\bfseries{\scshape} \thecontentslabel.\ }} % numbered format
+    {}         % unnumbered format
+    {\titlerule*[0.3pc]{.}\contentspage}         % filler-page-format, e.g dots
+\chapter{DANH MỤC LUẬT SO KHỚP VÀ QUY TẮC KIỂM DUYỆT}
+\label{appendix:luat}
+\subfile{Chuong/Phu_luc_A}
+\end{document}

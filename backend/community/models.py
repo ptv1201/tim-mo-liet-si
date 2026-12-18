@@ -157,6 +157,42 @@ class PostImage(models.Model):
         verbose_name_plural = "ảnh"
 
 
+class PostFile(models.Model):
+    """File đính kèm bài đăng: người đăng tải lên (Excel/CSV/PDF…) hoặc hệ thống tự tải từ link chia sẻ trong bài
+    (Google Sheets, Google Drive, link .xlsx/.csv). File bảng tính có danh sách liệt sĩ được nạp thành bản ghi
+    nguồn cộng đồng (matching/attachments.py, luật D13). File lưu ở media/post_files/."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Chờ xử lý"
+        IMPORTED = "imported", "Đã nạp dữ liệu"
+        NOT_USEFUL = "not_useful", "Không có danh sách liệt sĩ"
+        STORED = "stored", "Đã lưu (không phải bảng tính)"
+        ERROR = "error", "Không tải / không đọc được"
+
+    post = models.ForeignKey(Post, on_delete=models.CASCADE, related_name="files")
+    file = models.FileField(upload_to="post_files/%Y/%m/", blank=True)
+    original_name = models.CharField(max_length=255, blank=True)
+    url = models.URLField("link gốc (file tải từ link trong bài)", max_length=1000, blank=True)
+    size = models.PositiveIntegerField(default=0)
+    content_hash = models.CharField(max_length=64, blank=True, db_index=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING, db_index=True)
+    note = models.CharField(max_length=500, blank=True)
+    sheets = models.JSONField(default=list, help_text="Kết quả từng sheet: tên, số dòng, số dòng nạp")
+    imported_records = models.PositiveIntegerField(default=0)
+    skipped_duplicates = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    processed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "file đính kèm"
+        verbose_name_plural = "file đính kèm"
+        constraints = [models.UniqueConstraint(fields=["post", "url"], condition=~models.Q(url=""),
+                                               name="uniq_post_file_url")]
+
+    def __str__(self):
+        return self.original_name or self.url
+
+
 class Comment(models.Model):
     post = models.ForeignKey(Post, on_delete=models.CASCADE, related_name="comments")
     author = models.ForeignKey(User, on_delete=models.CASCADE, related_name="comments")

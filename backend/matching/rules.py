@@ -108,6 +108,60 @@ RULES: dict[str, dict] = {
                   "Đánh giá: thêm nhiễu \"khai tăng tuổi 1–3 năm\" vào bộ dữ liệu thử (evaluate_matching)"],
         "kind": "nghiep_vu", "where": "matching/scoring.py::BIRTH_YEAR_SIM",
     },
+    "M29": {
+        "title": "Chấm theo khoảng cách: nơi hy sinh / địa bàn đơn vị với tỉnh có nghĩa trang",
+        "effect": "Trường mới \"place\" (trọng số 8). Lấy tỉnh nơi hy sinh của một bên (nếu không có thì địa bàn đơn "
+                  "vị gắn với vùng: quân khu 1–9, tỉnh đội) và so với tỉnh có nghĩa trang hoặc nơi hy sinh của bên "
+                  "kia, tính khoảng cách giữa hai tỉnh lỵ: ≤ 60 km = 1,0; ≤ 150 km = 0,85; ≤ 300 km = 0,6; "
+                  "≤ 600 km = 0,3; xa hơn = 0,1. Nghĩa trang nằm ngay ở quê quán (hài cốt đã đưa về quê) thì không "
+                  "dùng để so. Sư đoàn chủ lực đánh nhiều chiến trường nên không suy ra địa bàn. Không tính là mâu "
+                  "thuẫn cứng. Chỉ áp dụng cho cặp có bài đăng (người được tìm ↔ mộ tìm thấy); cặp hai bản ghi nguồn "
+                  "(dọn trùng giữa các danh sách mộ) không dùng.",
+        "reason": "Liệt sĩ thường được an táng gần nơi hy sinh rồi quy tập về nghĩa trang trong vùng; hy sinh ở "
+                  "Quảng Trị mà mộ ở Cà Mau thì ít khả năng là cùng người, trừ khi được đưa về quê. Chỉ là bằng "
+                  "chứng phụ vì việc quy tập có thể đưa hài cốt đi xa.",
+        "basis": ["Dữ liệu 01/12/2026: 51.147 bản ghi có nơi hy sinh, 622.570 có nghĩa trang, 30.856 có cả hai",
+                  "Yêu cầu của chủ dự án (02/12/2026)"],
+        "kind": "nghiep_vu", "where": "matching/scoring.py::_place_sim; matching/places.py::OLD_PROVINCE_COORDS",
+    },
+    "M28": {
+        "title": "Tên khác dấu không được chấm 100 điểm",
+        "effect": "Hai họ tên giống hệt khi bỏ dấu nhưng khác dấu thì độ giống tên tối đa: khác dấu ở tên chính "
+                  "(Tám/Tâm/Tam) 0,8; khác dấu ở họ hoặc tên đệm (Trí/Tri) 0,9; một bên viết không dấu 0,95. "
+                  "Đặt dấu kiểu cũ/mới (Thủy/Thuỷ) coi là cùng dấu. Vì vậy cặp khác dấu không bao giờ đạt 100 và "
+                  "không được tự gộp (luật M27).",
+        "reason": "So khớp chạy trên tên đã bỏ dấu để không lỡ người do gõ sai dấu, nhưng trong tiếng Việt khác dấu "
+                  "thường là khác tên. Điểm tuyệt đối chỉ dành cho tên trùng cả dấu.",
+        "basis": ["Yêu cầu của chủ dự án (02/12/2026) sau khi thấy cặp \"Nguyễn Trí Thức\" – \"Nguyễn Tri Thức\" "
+                  "được 100 điểm và tự gộp"],
+        "kind": "nghiep_vu", "where": "matching/scoring.py::_accent_sim",
+    },
+    "M27": {
+        "title": "Tự gộp trùng chắc chắn: 100 điểm, giữa các danh sách mộ / cùng nhóm Facebook / đăng lại y hệt",
+        "effect": "Ngay khi chấm xong (và vét lại cuối mỗi lượt quét), cặp có điểm 100 được TỰ GỘP vào chung một hồ "
+                  "sơ, không qua hàng duyệt (không xóa gì) "
+                  "nếu: hai bản ghi cùng một nguồn; hoặc hai bản ghi KHÁC nguồn (VD file 600.000 mộ và file đính kèm "
+                  "bài) cùng họ tên, cùng quê (hoặc cùng nghĩa trang và cùng năm sinh) và cùng ghi một năm hy sinh; "
+                  "hoặc hai bài đều nhập từ nhóm Facebook; "
+                  "hoặc hai bài cùng người đăng có nội dung y hệt; hai bản ghi cùng thuộc nguồn cộng đồng thì từ 99 "
+                  "điểm đã được tự gộp (luật D16). Mọi trường hợp đều phải qua luật D17 (không xung đột nội dung). "
+                  "Không tự gộp: mộ không rõ tên, tên một chữ, bản "
+                  "ghi khác nguồn thiếu năm hy sinh, cặp bài ↔ bản ghi — các cặp này vẫn chờ người duyệt. Mỗi lần gộp "
+                  "ghi nhật ký, tách lại được.",
+        "reason": "Điểm 100 nghĩa là mọi trường hai bên cùng có đều khớp. Trong cùng một nguồn, trùng như vậy là do "
+                  "nhập lặp (một bia mộ chụp hai ảnh, một bài được đăng lại nhiều lần trong nhóm), không phải hai "
+                  "người; bắt người duyệt bấm từng cặp chỉ làm dài hàng chờ. Khác nguồn: các danh sách mộ chép lại "
+                  "của nhau, cặp bản ghi chỉ lên 100 khi họ tên gần như y hệt và cùng quê, thêm cùng năm hy sinh thì "
+                  "gần như chắc chắn một người. Cặp bài ↔ bản ghi vẫn để người xem vì cần báo cho người đăng.",
+        "basis": ["Dữ liệu 30/11/2026: 190 cặp 100 điểm chờ duyệt, trong đó 51 cặp bản ghi cùng nguồn và 14 cặp "
+                  "bài Facebook đăng lại",
+                  "Nạp file bài #211 (51.877 bản ghi): lượt quét chạy ~4 giờ, 95 cặp cùng nguồn 100 điểm nằm chờ "
+                  "đến cuối lượt mới gộp → chuyển sang gộp ngay khi chấm",
+                  "Sau khi nạp bài #211: ~450 cặp 100 điểm giữa các danh sách mộ khác nguồn (293 cặp file 600.000 mộ "
+                  "↔ file bài #211, 105 cặp ↔ danh sách đọc từ ảnh…) — chủ dự án quyết định tự gộp loại này "
+                  "(01/12/2026)"],
+        "kind": "nghiep_vu", "where": "matching/services.py::auto_merge_reason",
+    },
     "M26": {
         "title": "Năm hy sinh chỉ cho lệch tới 2 năm",
         "effect": "Lệch 0 năm = 1,0; 1 = 0,8; 2 = 0,4; hơn 2 năm = 0 và tính là mâu thuẫn cứng. Trọng số 15.",
@@ -364,6 +418,106 @@ RULES: dict[str, dict] = {
                   "Chính quyền địa phương 2 cấp (tỉnh, xã) từ 01/07/2025; mảng người có công chuyển về Bộ/Sở Nội vụ",
                   "Dữ liệu: 5.178/9.694 bản ghi chinhsachquandoi có SĐT người cung cấp; 0 bản ghi Excel/nguoiduado có"],
         "kind": "phap_ly", "where": "community/contact.py; matching/services.py::give_consent, mark_contact_shared",
+    },
+    "D17": {
+        "title": "Không tự gộp khi hai nguồn ghi KHÁC nhau ở bất kỳ trường nào cả hai cùng có",
+        "effect": "Máy chỉ tự gộp hai bản ghi (luật M27 lúc quét, D15 lúc nạp, D16 duyệt hàng loạt) khi mọi trường "
+                  "cả hai cùng ghi (họ tên, năm sinh, năm hy sinh, quê, đơn vị, cấp bậc, chức vụ, ngày nhập ngũ, ngày "
+                  "hy sinh, lý do và nơi hy sinh, nghĩa trang, vị trí mộ, tên cha, tên mẹ) đều khớp — kể cả với các "
+                  "bản ghi đã có trong hồ sơ. Một bên để trống thì không tính. Khác biệt THUẦN CÁCH VIẾT không tính: "
+                  "hoa/thường, dấu câu, vị trí dấu thanh (Hoá/Hóa), sỹ/sĩ, viết tắt (NTLS, H1, AT), chữ chỉ cấp hành "
+                  "chính, nhãn vị trí mộ, tên tỉnh cũ/mới (Hải Hưng/Hưng Yên), một bên ghi chi tiết hơn và chứa trọn "
+                  "bên kia, ngày chỉ ghi năm/tháng hoặc đảo ngày-tháng; lỗi gõ ở đúng một cấp địa danh khi cấp khác "
+                  "khớp hẳn (Hộp Đức/Hợp Đức cùng An Thụy, Hải Phòng; chỉ khác dấu hoặc sai một chữ cái); viết "
+                  "liền/rời (IAGRAI/Ia Grai); nghĩa trang có tên nằm trọn trong bên kia sau khi bỏ chữ chung (liên "
+                  "huyện, quốc gia); đơn vị so theo phiên hiệu (D4 - E174 = D4E174, D2 = Tiểu đoàn 2) và bỏ tên chung "
+                  "QĐNDVN; cấp bậc viết dính (H1AT = H1 AT). Vẫn tính là khác: ngày hy sinh, vị trí mộ, năm sinh, cấp "
+                  "bậc khác nhau, tên xã khác hẳn (Tân Tiến/Tiên Tiến), họ tên khác dấu. Cặp hai danh sách cộng đồng từ 99 điểm mà "
+                  "xung đột nội dung được ĐÓNG, ghi \"Tự đóng: không gộp theo luật D17\" (người duyệt vẫn mở lại được); cặp "
+                  "khác vi phạm vào hàng chờ cho người duyệt; "
+                  "cặp máy đã gộp trước đó được tách lại (lệnh `approve_confident_duplicates --recheck`).",
+        "reason": "Hai bản ghi cùng tên, cùng năm hy sinh nhưng một bên ghi quê/nghĩa trang/ngày hy sinh khác có thể "
+                  "là hai người khác nhau, hoặc một nguồn chép sai; máy không phân biệt được nên để người xem. Gộp nhầm "
+                  "làm bản ghi tổng hợp sai và ẩn mất một liệt sĩ khỏi tìm kiếm.",
+        "basis": ["Đo 09/12/2026 trên 154.897 cặp máy đã gộp: so nguyên văn 77.105 cặp (50%) có trường khác nhau, phần "
+                  "lớn chỉ khác cách viết; sau khi bỏ khác biệt cách viết còn 26.790 cặp (17%) khác nội dung: nghĩa "
+                  "trang 12.970, quê 7.841, ngày hy sinh 4.072, đơn vị 2.040, vị trí mộ 1.939",
+                  "Theo yêu cầu chủ dự án ngày 09/12/2026",
+                  "Sửa 17/12/2026 theo yêu cầu chủ dự án (chỉ chặn khi XUNG ĐỘT NỘI DUNG): trong 30.706 cặp từ 99 điểm "
+                  "bị chặn, khoảng 7.100 cặp chỉ khác cách viết hoặc gõ sai một chữ (Hộp Đức/Hợp Đức, D4 - E174/D4E174, "
+                  "Qđnnvn/Qđndvn), khoảng 7.300 cặp mâu thuẫn thật (ngày hy sinh, vị trí mộ); chạy lại gộp thêm 6.831 cặp",
+                  "17/12/2026 theo quyết định chủ dự án: tự đóng là \"không gộp\" 23.873 cặp từ 99 điểm xung đột nội "
+                  "dung (nghĩa trang 10.808, ngày hy sinh 4.070, quê 2.786, vị trí mộ 1.938); hàng chờ 48.434 → 24.559"],
+        "kind": "nghiep_vu", "where": "matching/conflicts.py, services.py::merge_conflicts, auto_merge_reason",
+    },
+    "D16": {
+        "title": "Tự gộp cặp nghi trùng 99–100 điểm giữa các danh sách cộng đồng",
+        "effect": "Cặp hai BẢN GHI nguồn (không có bài đăng tìm mộ) đạt từ 99 điểm, cả hai thuộc nguồn cộng đồng "
+                  "(file Excel danh sách mộ, file/ảnh danh sách từ cộng đồng, nguoiduado) được duyệt là trùng và gộp "
+                  "thành một bản ghi tổng hợp (luật D15), trừ cặp có trường hai bên ghi khác nhau (luật D17). Cặp "
+                  "có nguồn nhà nước, cặp dưới 99 điểm và mọi cặp có bài "
+                  "đăng vẫn để người duyệt. Từ 17/12/2026 luật này là một nhánh của tự gộp M27: áp dụng ngay khi chấm, "
+                  "khi nạp (D15) và cuối mỗi lượt quét, không phải chạy tay; lệnh `approve_confident_duplicates` (có "
+                  "--dry-run) vẫn dùng được để vét lại. Bấm "
+                  "\"Không khớp\" ở cặp đã duyệt thì tách lại như thường.",
+        "reason": "Sau khi nạp nguồn nghĩa trang có ~32.000 cặp gần giống chờ duyệt, quá nhiều để duyệt tay. Cặp 99–100 "
+                  "điểm cùng họ tên, cùng năm hy sinh, quê/nghĩa trang khớp; chỉ chưa tự gộp vì luật M27 đòi khớp "
+                  "tuyệt đối (100 điểm). Gộp không xóa dòng nguồn nào nên sai vẫn tách lại được.",
+        "basis": ["Đo 08/12/2026: 7.879 cặp ≥ 98,5 điểm giữa hai nguồn cộng đồng; 7.782 không có trường mâu thuẫn, "
+                  "97 lệch đơn vị. Xem ngẫu nhiên 10 cặp: 9 rõ là một người (tên, năm, quê trùng, khác cách viết "
+                  "địa danh), 1 cặp cùng tên – năm – quê nhưng ở hai nghĩa trang khác nhau",
+                  "Theo yêu cầu chủ dự án ngày 08/12/2026"],
+        "kind": "nghiep_vu", "where": "matching/services.py::auto_merge_reason, approve_confident_duplicates",
+    },
+    "D15": {
+        "title": "Gộp trùng ngay khi nạp: nhiều nguồn lớn chép lại nhau không làm một liệt sĩ hiện nhiều lần",
+        "effect": "Mỗi dòng mới/đổi của BẤT KỲ lệnh nạp nào (file Excel, danh sách đọc từ ảnh, file đính kèm, các "
+                  "crawler) được đối chiếu ngay với bản ghi đã có ở mọi nguồn cùng họ tên, cùng năm hy sinh, năm sinh "
+                  "không lệch. Đạt điều kiện tự gộp của luật M27 (100 điểm) thì gộp vào chung hồ sơ liệt sĩ ngay lúc "
+                  "nạp; gần giống nhưng chưa chắc thì vào hàng chờ duyệt. Dòng nguồn KHÔNG bị xóa: tìm kiếm chỉ hiện "
+                  "một bản ghi ĐẠI DIỆN (đã xác minh > nguồn nhà nước > ghi nhiều thông tin nhất > nạp trước) và là "
+                  "bản ghi TỔNG HỢP: trường bản ghi đại diện để trống (năm sinh, quê, đơn vị, vị trí mộ…) được điền "
+                  "từ nguồn khác cùng hồ sơ, có ghi rõ lấy từ nguồn nào, và tìm được theo cả các trường đó; các "
+                  "nguồn còn lại hiện ở mục \"Nguồn khác cùng ghi nhận\". Danh sách mộ của cùng một nghĩa trang: cùng "
+                  "nghĩa trang + cùng năm sinh được coi như cùng quê khi dọn trùng.",
+        "reason": "Danh sách mộ được chép lại qua nhiều nơi: 25.441 / 43.303 bản ghi đọc từ ảnh (59%) đã có ở nguồn "
+                  "khác, chủ yếu file Excel 600.000 mộ. Đợi lượt quét so khớp mới phát hiện thì giữa chừng tìm kiếm "
+                  "hiện một người nhiều lần, mỗi lần gộp lại bắt cả hồ sơ quét lại, và hàng chờ ngập cặp trùng. File "
+                  "Excel chỉ 17% ghi quê nhưng 100% ghi nghĩa trang, nên phải dùng nghĩa trang để nhận ra trùng; thêm "
+                  "năm sinh vì một nghĩa trang lớn có thể có hai người trùng họ tên và năm hy sinh. Giữ mọi dòng nguồn "
+                  "vì nhiều nguồn cùng ghi nhận là căn cứ xác minh.",
+        "basis": ["Đo 03/12/2026: 43.303 bản ghi từ ảnh; 3.866 trùng trong chính nguồn ảnh (cùng danh sách đăng ở "
+                  "nhiều bài), 25.441 trùng nguồn khác (24.240 với file Excel)"],
+        "kind": "nghiep_vu", "where": "matching/importing.py::RecordSync.finish, pipeline.py::dedupe_on_import, "
+                                      "services.py::refresh_primary",
+    },
+    "D14": {
+        "title": "Chỉ gộp hồ sơ khi đã XÁC MINH; không khớp thì tách lại và báo lại",
+        "effect": "Duyệt và gửi thông báo cho cặp có bài đăng (gia đình tìm mộ ↔ thông tin mộ) chỉ là GỢI Ý: hai bên "
+                  "vẫn là hai mục riêng, chưa gộp hồ sơ. Nút \"Xác minh khớp\" (bắt buộc ghi căn cứ: đối chiếu "
+                  "Cổng thông tin liệt sĩ / Sở LĐ-TB&XH, gia đình xác nhận qua giấy báo tử…) mới gộp hai bên vào một "
+                  "hồ sơ liệt sĩ. Sau khi duyệt / báo / gộp mà đối chiếu thấy KHÔNG khớp: bấm \"Không khớp\" (bắt "
+                  "buộc ghi lý do) -> tách khỏi hồ sơ, cặp chuyển \"từ chối\", người đã nhận thông báo được báo lại. "
+                  "Riêng hai bản ghi nguồn trùng nhau (cùng một mộ chép ở hai danh sách) thì duyệt = xác nhận trùng, "
+                  "gộp ngay; tự gộp trùng chắc chắn theo luật M27.",
+        "reason": "Điểm khớp cao chưa chứng minh là cùng một người; gộp sớm làm hồ sơ sai và các lần so khớp sau dùng "
+                  "thông tin gộp sai đó. Thân nhân cần biết khi gợi ý đã báo hóa ra sai.",
+        "basis": ["Yêu cầu của chủ dự án (02/12/2026)"],
+        "kind": "nghiep_vu", "where": "matching/services.py::approve, verify, reject",
+    },
+    "D13": {
+        "title": "File danh sách đính kèm / chia sẻ trong bài: tự tải, nạp nếu có ích, không nhân đôi",
+        "effect": "Bài đã duyệt có link Google Sheets / Google Drive / .xlsx / .csv, hoặc người đăng tải file lên: hệ "
+                  "thống tự tải (tối đa 30 MB), đọc MỌI sheet có cột họ tên; có từ 3 dòng trở lên thì nạp thành bản "
+                  "ghi nguồn \"Đóng góp cộng đồng – file danh sách đính kèm bài đăng\", CHƯA XÁC MINH. Không nạp dòng "
+                  "đã có ở nguồn khác (cùng họ tên + năm sinh + năm hy sinh) hay lặp trong file. Bài có cả ảnh và file "
+                  "cùng nội dung: giữ dòng trong file, bỏ bản ghi máy đọc từ ảnh của bài đó. PDF/Word chỉ lưu lại.",
+        "reason": "Người đăng thường tự tổng hợp danh sách lớn rồi chia sẻ link (VD bài #211: ~75.000 dòng, 20 sheet); "
+                  "crawler chỉ lấy chữ và ảnh nên bỏ sót. File gõ sẵn chính xác hơn chữ máy đọc từ ảnh, nên được ưu "
+                  "tiên khi trùng. Chỉ tải file của bài đã duyệt để không nạp dữ liệu từ bài rác.",
+        "basis": [ND_13 + " — file có thể chứa thông tin thân nhân; chỉ dùng phần thông tin liệt sĩ",
+                  "Chỉ đọc bảng tính bằng openpyxl/CSV (không chạy macro), giới hạn dung lượng"],
+        "kind": "nghiep_vu", "where": "matching/attachments.py",
     },
     "D12": {
         "title": "Đọc ảnh bài đăng bằng AI: chỉ dùng ảnh đọc rõ, có thông tin liệt sĩ",

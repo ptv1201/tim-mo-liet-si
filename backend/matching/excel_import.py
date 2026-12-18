@@ -211,6 +211,60 @@ def _record(row: tuple, col: dict[str, int], row_no: int, res: ImportResult, sou
     )
 
 
+_SHEET_PREFIX = re.compile(r"^\s*\d+[\s.\-_)]*")
+_SHEET_COUNT = re.compile(r"\(\s*\d[\d.,]*\s*(ls|liet si|liệt sĩ|mo|mộ)?\s*\)?\s*$", re.I)
+
+
+def sheet_hint(title: str) -> dict:
+    """Tên sheet nói về đơn vị / nghĩa trang thì dùng làm giá trị mặc định cho dòng để trống.
+
+    "03 Trung đoàn 670" -> unit "Trung đoàn 670"; "12 NTLS Khe Sanh (620 mộ)" -> cemetery "NTLS Khe Sanh".
+    Tên sheet theo tỉnh ("09 Nam Định (1658 LS)") không dùng: đó là quê, không phải nơi an táng.
+    """
+    t = _SHEET_COUNT.sub("", _SHEET_PREFIX.sub("", title or "")).strip(" -–")
+    n = norm(t)
+    if re.search(r"\b(ntls|nghia trang)\b", n):
+        return {"cemetery": t}
+    if re.search(r"\b(trung doan|su doan|tieu doan|dai doi|lu doan|quan doan|benh vien|binh tram|e ?\d+|f ?\d+)\b", n):
+        return {"unit": t}
+    return {}
+
+
+def read_all_sheets(data: bytes, filename: str, source: str,
+                    source_kind: str = MartyrRecord.SourceKind.COMMUNITY) -> list[tuple[ImportResult, list]]:
+    """Đọc MỌI sheet có dòng tiêu đề họ tên (khác import_file chỉ lấy một sheet). Không lưu gì.
+
+    Trả về [(kết quả sheet, [(bản ghi chưa lưu, mã băm dòng), ...])]. raw của mỗi dòng có thêm "_sheet".
+    """
+    out = []
+    for sheet_name, rows in _read_rows(data, filename, None).items():
+        header_i, col = _find_header(rows)
+        if header_i < 0:
+            continue
+        header = [_cell(c) for c in rows[header_i]]
+        res = ImportResult(sheet=sheet_name, header_row=header_i + 1,
+                           mapping={f: header[i] for f, i in col.items()},
+                           unmapped=[h for i, h in enumerate(header) if h and i not in col.values()])
+        hint = sheet_hint(sheet_name)
+        items = []
+        for i, row in enumerate(rows[header_i + 1:], start=header_i + 2):
+            res.rows_total += 1
+            rec = _record(row, col, i, res, source_kind)
+            if rec is None:
+                continue
+            for k, v in hint.items():
+                if not getattr(rec, k):
+                    setattr(rec, k, v[:200])
+            raw = {h: _cell(row[j]) for j, h in enumerate(header) if h and j < len(row) and _cell(row[j])}
+            raw["_sheet"] = sheet_name
+            rec.raw = raw
+            rec.provider_name = source.strip()[:120]
+            res.rows_ok += 1
+            items.append((rec, row_hash(raw)))
+        out.append((res, items))
+    return out
+
+
 def import_file(data: bytes, filename: str, source: str, *, dry_run: bool = True, sheet: str | None = None,
                 source_kind: str = MartyrRecord.SourceKind.COMMUNITY, log=lambda m: None) -> ImportResult:
     if not source.strip():

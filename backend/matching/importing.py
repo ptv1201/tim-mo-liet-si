@@ -7,6 +7,11 @@ Mỗi dòng của file nguồn có một mã băm nội dung (row_hash). Khi n�
 - dòng có trong CSDL nhưng không còn trong file -> giữ nguyên, chỉ báo số lượng (không tự xóa dữ liệu)
 
 Nhờ vậy nạp lại một file 600.000 dòng chỉ thêm vài dòng thì chỉ vài dòng đó được ghi và so khớp lại.
+
+Trùng GIỮA CÁC NGUỒN (luật D15): sau khi ghi, mỗi dòng mới/đổi được đối chiếu ngay với bản ghi đã có ở mọi nguồn
+(cùng họ tên + năm hy sinh + năm sinh không lệch). Trùng chắc chắn thì gộp vào chung hồ sơ liệt sĩ; dòng nguồn vẫn giữ
+(biết nguồn nào ghi nhận gì) nhưng tìm kiếm chỉ hiện một bản ghi đại diện. Nhờ vậy nạp nhiều nguồn lớn chép lại của
+nhau không làm tìm kiếm hiện một người nhiều lần, và không đẻ hàng chục nghìn cặp chờ duyệt.
 """
 import hashlib
 import json
@@ -21,7 +26,7 @@ from .models import MartyrRecord, MatchItem
 
 
 # Các cột khóa so khớp của MatchItem (đúng thứ tự pipeline._keys trả về)
-KEY_FIELDS = ["norm_name", "given_name", "aliases", "birth_year", "death_year", "province_keys", "district",
+KEY_FIELDS = ["accent_name", "death_area", "cemetery_area", "norm_name", "given_name", "aliases", "birth_year", "death_year", "province_keys", "district",
               "commune", "units", "parents", "cemetery", "old_provinces"]
 
 
@@ -39,18 +44,23 @@ class SyncStats:
     unchanged: int = 0
     skipped: int = 0
     missing: int = 0
+    merged: int = 0
+    dup_pending: int = 0
     errors: list = field(default_factory=list)
 
     def summary(self) -> str:
         return (f"đọc {self.read:,} dòng: thêm {self.new:,}, cập nhật {self.changed:,}, giữ nguyên {self.unchanged:,}, "
-                f"bỏ qua {self.skipped:,} (thiếu tên/mã); {self.missing:,} bản ghi cũ không còn trong file (vẫn giữ).")
+                f"bỏ qua {self.skipped:,} (thiếu tên/mã); {self.missing:,} bản ghi cũ không còn trong file (vẫn giữ). "
+                f"Trùng với bản ghi đã có: gộp ngay {self.merged:,}, chờ duyệt {self.dup_pending:,}.")
 
 
 class RecordSync:
     """Dùng: s = RecordSync(source, update_fields); s.add(rec, hash) cho từng dòng; s.finish()."""
 
     def __init__(self, source: str, update_fields: list[str], batch: int = 2000, match_now: bool = True,
-                 log=print):
+                 log=print, dedupe: bool = True):
+        self.dedupe = dedupe
+        self.touched: list[int] = []  # MatchItem mới/đổi khóa: đối chiếu trùng khi finish()
         self.source = source
         self.update_fields = list(dict.fromkeys(update_fields + ["row_hash", "search_text", "updated_at"]))
         self.batch = batch
@@ -74,6 +84,11 @@ class RecordSync:
         self.seen.add(ref)
         rec.source = self.source
         rec.row_hash = h
+        if not rec.search_text:  # bulk_create không gọi save(): lệnh nạp quên dựng thì dựng ở đây
+            from .normalize import norm
+            text = " ".join(str(getattr(rec, f) or "") for f in MartyrRecord.SEARCH_FIELDS)
+            years = " ".join(str(y) for y in (rec.birth_year, rec.death_year) if y)
+            rec.search_text = " " + norm(f"{text} {years}") + " "
         old = self.existing.get(ref)
         if old is None:
             self._new.append(rec)
@@ -100,7 +115,8 @@ class RecordSync:
         with transaction.atomic():
             if self._new:
                 created = MartyrRecord.objects.bulk_create(self._new, batch_size=1000)
-                MatchItem.objects.bulk_create(self._items_for(created), batch_size=1000)
+                new_items = MatchItem.objects.bulk_create(self._items_for(created), batch_size=1000)
+                self.touched += [i.pk for i in new_items if i.pk]
                 self.stats.new += len(created)
             if self._upd:
                 MartyrRecord.objects.bulk_update(self._upd, self.update_fields, batch_size=500)
@@ -122,8 +138,10 @@ class RecordSync:
                 if changed_items:
                     MatchItem.objects.bulk_update(changed_items, KEY_FIELDS + ["version", "dirty", "active"],
                                                   batch_size=500)
+                    self.touched += [i.pk for i in changed_items]
                 if missing:
-                    MatchItem.objects.bulk_create(self._items_for(missing), batch_size=500)
+                    made = MatchItem.objects.bulk_create(self._items_for(missing), batch_size=500)
+                    self.touched += [i.pk for i in made if i.pk]
                 self.stats.changed += len(self._upd)
         self._new, self._upd = [], []
         self.log(f"  … thêm {self.stats.new:,}, cập nhật {self.stats.changed:,}, giữ nguyên {self.stats.unchanged:,}")
@@ -131,6 +149,10 @@ class RecordSync:
     def finish(self) -> SyncStats:
         self._flush()
         self.stats.missing = len(set(self.existing) - self.seen)
+        if self.dedupe and self.touched:
+            self.log(f"  đối chiếu trùng với bản ghi đã có cho {len(self.touched):,} dòng mới/đổi…")
+            d = pipeline.dedupe_on_import(self.touched, progress=lambda n: self.log(f"    … {n:,} dòng"))
+            self.stats.merged, self.stats.dup_pending = d["merged"], d["pending"]
         # Đã tự dựng khóa so khớp cho từng dòng: lượt quét sau không phải dựng lại cả nguồn
         pipeline._set_watermark("records", timezone.now())
         return self.stats

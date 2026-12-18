@@ -32,9 +32,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import vn.timmolietsi.app.domain.model.PendingAttachment
 import vn.timmolietsi.app.domain.model.PostKind
 import vn.timmolietsi.app.domain.model.QuickPostPreview
 import vn.timmolietsi.app.domain.model.ReviewStatus
+import vn.timmolietsi.app.domain.repository.PostRepository
 import vn.timmolietsi.app.domain.usecase.QuickPostUseCase
 import vn.timmolietsi.app.presentation.common.CollectEffects
 import vn.timmolietsi.app.presentation.common.ErrorText
@@ -51,6 +53,7 @@ data class QuickPostState(
     val preview: QuickPostPreview? = null,
     val busy: Boolean = false,
     val error: String? = null,
+    val attachments: List<PendingAttachment> = emptyList(),
 )
 
 sealed interface QuickPostAction {
@@ -59,13 +62,15 @@ sealed interface QuickPostAction {
     data class Contact(val v: String) : QuickPostAction
     data object Preview : QuickPostAction
     data object Submit : QuickPostAction
+    data class AddAttachments(val items: List<PendingAttachment>) : QuickPostAction
+    data class RemoveAttachment(val index: Int) : QuickPostAction
 }
 
 sealed interface QuickPostEffect {
-    data class Saved(val id: Long, val pending: Boolean) : QuickPostEffect
+    data class Saved(val id: Long, val pending: Boolean, val uploadErrors: List<String> = emptyList()) : QuickPostEffect
 }
 
-class QuickPostViewModel(private val useCase: QuickPostUseCase) :
+class QuickPostViewModel(private val useCase: QuickPostUseCase, private val posts: PostRepository? = null) :
     MviViewModel<QuickPostState, QuickPostAction, QuickPostEffect>(QuickPostState()) {
     override fun onAction(action: QuickPostAction) {
         when (action) {
@@ -75,6 +80,10 @@ class QuickPostViewModel(private val useCase: QuickPostUseCase) :
             is QuickPostAction.Contact -> setState { copy(contact = action.v) }
             QuickPostAction.Preview -> run(true)
             QuickPostAction.Submit -> run(false)
+            is QuickPostAction.AddAttachments -> setState { copy(attachments = (attachments + action.items).distinct()) }
+            is QuickPostAction.RemoveAttachment -> setState {
+                copy(attachments = attachments.filterIndexed { i, _ -> i != action.index })
+            }
         }
     }
 
@@ -88,8 +97,9 @@ class QuickPostViewModel(private val useCase: QuickPostUseCase) :
             } else {
                 val kind = s.kind ?: s.preview?.kind ?: PostKind.SEEKING
                 val post = useCase.submit(s.text, kind, s.contact, s.preview?.fields.orEmpty())
-                setState { copy(busy = false) }
-                emit(QuickPostEffect.Saved(post.id, post.reviewStatus != ReviewStatus.APPROVED))
+                val errors = posts?.let { uploadAttachments(it, post.id, s.attachments) }.orEmpty()
+                setState { copy(busy = false, attachments = emptyList()) }
+                emit(QuickPostEffect.Saved(post.id, post.reviewStatus != ReviewStatus.APPROVED, errors))
             }
         }
     }
@@ -105,12 +115,13 @@ private val LABELS = linkedMapOf(
 /** Đăng bài bằng một ô: kể bằng lời hoặc chép lại giấy báo tử, máy đọc giúp, người đăng xem lại rồi gửi. */
 @Composable
 fun QuickPostScreen(back: () -> Unit, openFullForm: () -> Unit, onSaved: (Long) -> Unit) {
-    val vm = appViewModel(key = "quick-post") { QuickPostViewModel(it.quickPost) }
+    val vm = appViewModel(key = "quick-post") { QuickPostViewModel(it.quickPost, it.postRepository) }
     val s by vm.state.collectAsStateWithLifecycle()
     val toast = rememberToaster()
     CollectEffects(vm.effects) {
         if (it is QuickPostEffect.Saved) {
-            toast(if (it.pending) "Đã gửi. Bài sẽ hiển thị sau khi người kiểm duyệt duyệt." else "Đã đăng.")
+            toast(if (it.uploadErrors.isNotEmpty()) "Đã gửi bài, nhưng chưa tải được: ${it.uploadErrors.joinToString("; ")}."
+            else if (it.pending) "Đã gửi. Bài sẽ hiển thị sau khi người kiểm duyệt duyệt." else "Đã đăng.")
             onSaved(it.id)
         }
     }
@@ -129,12 +140,14 @@ fun QuickPostScreen(back: () -> Unit, openFullForm: () -> Unit, onSaved: (Long) 
                     label = { Text("Cung cấp thông tin") })
             }
             OutlinedTextField(s.contact, { vm.onAction(QuickPostAction.Contact(it)) }, Modifier.fillMaxWidth(), singleLine = true,
-                label = { Text("Liên hệ của bạn (chỉ người kiểm duyệt thấy, tùy chọn)") })
+                label = { Text("Liên hệ để kết nối (SĐT/Zalo) – không công khai; chỉ gửi người muốn liên hệ khi bạn bấm Đồng ý") })
             // Nút to, chữ lớn: người dùng nhiều người cao tuổi (vùng bấm >= 56dp)
             OutlinedButton(enabled = !s.busy, onClick = { vm.onAction(QuickPostAction.Preview) },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                 Text("🔍  Xem máy đọc được gì", style = MaterialTheme.typography.titleMedium)
             }
+            AttachmentsSection(s.attachments, onAdd = { vm.onAction(QuickPostAction.AddAttachments(it)) },
+                onRemove = { vm.onAction(QuickPostAction.RemoveAttachment(it)) }, onTooLarge = toast)
             s.preview?.let { PreviewCard(it) }
             ErrorText(s.error)
             Button(enabled = !s.busy && s.text.isNotBlank(), onClick = { vm.onAction(QuickPostAction.Submit) },

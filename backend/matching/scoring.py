@@ -5,12 +5,13 @@ Mỗi trường có trọng số; trường thiếu ở một trong hai bên th�
 và nhân với hệ số độ phủ để cặp chỉ trùng mỗi tên không lên điểm cao.
 """
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
 from rapidfuzz import fuzz
 
-from .normalize import unit_level
-from .places import _HISTORIC_MEMBERS
+from .normalize import has_diacritics, norm, unit_area, unit_level
+from .places import _HISTORIC_MEMBERS, distance_km
 
 WEIGHTS = {
     "name": 35,
@@ -22,6 +23,7 @@ WEIGHTS = {
     "unit": 15,        # cùng phiên hiệu (trung đoàn, sư đoàn, đoàn 559…) là bằng chứng mạnh
     "parents": 5,
     "cemetery": 5,
+    "place": 8,        # nơi hy sinh / địa bàn đơn vị gần nghĩa trang (luật M29)
 }
 # Năm sinh: khai tăng tuổi để nhập ngũ, tuổi mụ, âm/dương lịch -> lệch tới 5 năm vẫn có thể cùng người (luật M06)
 BIRTH_YEAR_SIM = {0: 1.0, 1: 0.9, 2: 0.8, 3: 0.6, 4: 0.4, 5: 0.2}
@@ -34,6 +36,13 @@ NAME_CAP = 40.0
 NAME_ONLY_CAP = 45.0
 WEAK_EVIDENCE_CAP = 55.0  # dưới ngưỡng hàng chờ (60): chỉ tên + một mốc năm thì chưa đủ
 CONFLICT_CAP = 55.0  # mâu thuẫn nhiều hơn bằng chứng mạnh (luật M24)
+# Luật M28: tên giống hệt khi bỏ dấu nhưng KHÁC DẤU thì không phải trùng tuyệt đối
+ACCENT_GIVEN_SIM = 0.8    # khác dấu ở TÊN chính ("Tám"/"Tâm"): thường là hai tên khác nhau
+ACCENT_OTHER_SIM = 0.9    # khác dấu ở họ / tên đệm ("Trí"/"Tri")
+ACCENT_UNKNOWN_SIM = 0.95  # một bên viết không dấu: không xác nhận được dấu
+# Luật M29: khoảng cách (km) giữa nơi hy sinh / địa bàn đơn vị và tỉnh có nghĩa trang -> độ hợp lý
+PLACE_DISTANCE_SIM = ((60, 1.0), (150, 0.85), (300, 0.6), (600, 0.3))
+PLACE_FAR_SIM = 0.1
 
 
 @dataclass
@@ -48,6 +57,9 @@ class Profile:
     units: set[str] = field(default_factory=set)
     parents: list[str] = field(default_factory=list)
     cemetery: str = ""
+    accent_names: list[str] = field(default_factory=list)
+    death_area: set[str] = field(default_factory=set)
+    cemetery_area: set[str] = field(default_factory=set)
 
     @classmethod
     def from_item(cls, item) -> "Profile":
@@ -62,6 +74,9 @@ class Profile:
             units=set(item.units),
             parents=list(item.parents),
             cemetery=item.cemetery,
+            accent_names=[item.accent_name] if getattr(item, "accent_name", "") else [],
+            death_area=set(getattr(item, "death_area", None) or ()),
+            cemetery_area=set(getattr(item, "cemetery_area", None) or ()),
         )
 
     def merged(self, other: "Profile") -> "Profile":
@@ -77,6 +92,9 @@ class Profile:
             units=self.units | other.units,
             parents=list(dict.fromkeys(self.parents + other.parents)),
             cemetery=self.cemetery or other.cemetery,
+            accent_names=list(dict.fromkeys(self.accent_names + other.accent_names)),
+            death_area=self.death_area | other.death_area,
+            cemetery_area=self.cemetery_area | other.cemetery_area,
         )
 
 
@@ -134,6 +152,59 @@ def _name_sim(a: list[str], b: list[str]) -> float:
 
 def _best_names(a: list[str], b: list[str]) -> tuple[str, str]:
     return max(((x, y) for x in a for y in b), key=lambda p: _one_name_sim(*p), default=("", ""))
+
+
+_TONES = {"\u0300", "\u0301", "\u0303", "\u0309", "\u0323"}  # huyền, sắc, ngã, hỏi, nặng
+
+
+def _syllable_sig(word: str) -> tuple[str, str]:
+    """(chữ cái kèm mũ/móc, dấu thanh) của một tiếng: "thủy" và "thuỷ" (đặt dấu kiểu cũ/mới) là một."""
+    d = unicodedata.normalize("NFD", word)
+    tone = "".join(ch for ch in d if ch in _TONES)
+    return unicodedata.normalize("NFC", "".join(ch for ch in d if ch not in _TONES)), tone
+
+
+def _accent_sim(a: list[str], b: list[str]) -> float | None:
+    """Mức trần cho độ giống tên khi hai họ tên trùng nhau lúc bỏ dấu nhưng khác dấu (luật M28).
+    None nếu không áp dụng (không có tên giữ dấu, hoặc có một cặp trùng cả dấu)."""
+    caps = []
+    for x in a:
+        for y in b:
+            xs, ys = x.split(), y.split()
+            if len(xs) != len(ys) or [norm(w) for w in xs] != [norm(w) for w in ys]:
+                continue
+            if not has_diacritics(x) or not has_diacritics(y):
+                caps.append(ACCENT_UNKNOWN_SIM if has_diacritics(x) != has_diacritics(y) else 1.0)
+                continue
+            diff = [i for i, (wx, wy) in enumerate(zip(xs, ys)) if _syllable_sig(wx) != _syllable_sig(wy)]
+            if not diff:
+                return None  # cùng tên, cùng dấu
+            caps.append(ACCENT_GIVEN_SIM if len(xs) - 1 in diff else ACCENT_OTHER_SIM)
+    return max(caps) if caps and max(caps) < 1.0 else None
+
+
+def _area_distance_sim(src: set[str], dst: set[str]) -> float | None:
+    dists = [d for x in src for y in dst if (d := distance_km(x, y)) is not None]
+    if not dists:
+        return None
+    d = min(dists)
+    return next((v for lim, v in PLACE_DISTANCE_SIM if d <= lim), PLACE_FAR_SIM)
+
+
+def _place_sim(a: "Profile", b: "Profile") -> float | None:
+    """Luật M29: nơi hy sinh (hoặc địa bàn quân khu / tỉnh đội) của bên này gần tỉnh có nghĩa trang / nơi hy sinh
+    của bên kia thì hợp lý. Nghĩa trang ở chính quê quán (hài cốt đã đưa về quê) thì không dùng để so."""
+    sims = []
+    for x, y in ((a, b), (b, a)):
+        src = x.death_area or unit_area(x.units)
+        if not src:
+            continue
+        home = x.old_provinces | y.old_provinces
+        targets = (y.cemetery_area - home) | y.death_area
+        s = _area_distance_sim(src, targets)
+        if s is not None:
+            sims.append(s)
+    return max(sims) if sims else None
 
 
 def _year_sim(a: int | None, b: int | None, table: dict[int, float]) -> float | None:
@@ -220,7 +291,9 @@ def conflicts(parts: dict, a: Profile, b: Profile) -> tuple[list[str], list[str]
     return hard, soft
 
 
-def score(a: Profile, b: Profile) -> tuple[float, dict]:
+def score(a: Profile, b: Profile, use_place: bool = True) -> tuple[float, dict]:
+    """use_place=False: cặp hai bản ghi nguồn (dọn trùng giữa các danh sách mộ) không dùng luật M29 — luật đó so
+    nơi hy sinh của người được TÌM với nghĩa trang nơi tìm thấy mộ, không phải so hai bản chép của cùng một mộ."""
     parts: dict[str, float | None] = {
         "name": _name_sim(a.names, b.names) if a.names and b.names else None,
         "birth_year": _year_sim(a.birth_year, b.birth_year, BIRTH_YEAR_SIM),
@@ -234,7 +307,12 @@ def score(a: Profile, b: Profile) -> tuple[float, dict]:
             if a.parents and b.parents else None
         ),
         "cemetery": _cemetery_sim(a.cemetery, b.cemetery),
+        "place": _place_sim(a, b) if use_place else None,
     }
+    name_plain = parts["name"]
+    accent_cap = _accent_sim(a.accent_names, b.accent_names) if parts["name"] is not None else None
+    if accent_cap is not None and parts["name"] > accent_cap:
+        parts["name"] = accent_cap
     present = {k: v for k, v in parts.items() if v is not None}
     avail = sum(WEIGHTS[k] for k in present)
     if not avail or "name" not in present:
@@ -256,6 +334,10 @@ def score(a: Profile, b: Profile) -> tuple[float, dict]:
         rules.append("M13")
     if parts["cemetery"] is not None:
         rules.append("M14")
+    if accent_cap is not None:
+        rules.append("M28")
+    if parts["place"] is not None:
+        rules.append("M29")
     raw = sum(WEIGHTS[k] * v for k, v in present.items()) / avail
     coverage = 0.6 + 0.4 * min(1.0, avail / FULL_COVERAGE_WEIGHT)
     total = 100 * raw * coverage
@@ -294,4 +376,6 @@ def score(a: Profile, b: Profile) -> tuple[float, dict]:
         "conflicts": hard + soft,
         "rules": list(dict.fromkeys(rules)),
     }
+    if accent_cap is not None:
+        breakdown["name_plain"] = round(name_plain, 3)  # độ giống tên khi bỏ dấu (trước luật M28)
     return round(total, 1), breakdown

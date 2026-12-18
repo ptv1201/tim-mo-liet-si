@@ -41,7 +41,9 @@ STALE_AFTER = timedelta(seconds=90)
 ROOT = Path(settings.BASE_DIR).parent                     # thư mục dự án
 CRAWLER_DIR = ROOT / "crawler"
 DATA_DIR = ROOT / "crawl_data"
-UPLOAD_DIR = Path(settings.MEDIA_ROOT) / "imports"
+def upload_dir() -> Path:
+    """Thư mục lưu file admin tải lên; đọc settings lúc gọi (để test đổi MEDIA_ROOT sang thư mục tạm)."""
+    return Path(settings.MEDIA_ROOT) / "imports"
 
 SOURCES = {
     "nguoiduado": {
@@ -303,9 +305,10 @@ def cancel(user) -> dict:
 
 def save_upload(f) -> Path:
     """Lưu file admin tải lên vào media/imports/ (ngoài git) để luồng nền đọc."""
-    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    d = upload_dir()
+    d.mkdir(parents=True, exist_ok=True)
     safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in Path(f.name).name)[-80:]
-    path = UPLOAD_DIR / f"{timezone.now():%Y%m%d-%H%M%S}_{safe}"
+    path = d / f"{timezone.now():%Y%m%d-%H%M%S}_{safe}"
     with path.open("wb") as out:
         for chunk in f.chunks():
             out.write(chunk)

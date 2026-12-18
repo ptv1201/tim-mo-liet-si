@@ -4,6 +4,7 @@
     python manage.py read_post_images                   # đọc mọi ảnh chưa đọc
     python manage.py read_post_images --post 311 --show # đọc ảnh của một bài, in chi tiết từng ảnh
     python manage.py read_post_images --reimport        # nhập lại danh sách từ kết quả đã đọc, không gọi API
+    python manage.py read_post_images --reclean         # lọc lại kết quả đã đọc (bỏ chữ đoán ở chỗ mờ), không gọi API
 
 Ảnh đã đọc không đọc lại (không tốn thêm tiền). Cần DEEPSEEK_API_KEY.
 Mỗi ảnh tốn khoảng $0,0005–0,001 (giá cao điểm); ngoài giờ 8–11h, 13–17h thứ Hai–Sáu (giờ VN) rẻ một nửa.
@@ -26,18 +27,17 @@ class Command(BaseCommand):
         parser.add_argument("--show", action="store_true", help="In kết quả từng ảnh")
         parser.add_argument("--reimport", action="store_true",
                             help="Không đọc ảnh mới, chỉ nhập lại danh sách từ kết quả đã đọc (miễn phí)")
+        parser.add_argument("--reclean", action="store_true",
+                            help="Lọc lại kết quả đã đọc theo quy tắc mới (bỏ chữ đoán ở chỗ mờ), rồi nhập lại; miễn phí")
 
-    def handle(self, *args, limit, post, show, reimport, **opts):
-        if reimport:  # không gọi DeepSeek: dùng lại kết quả đã đọc, chạy lại bước nhập danh sách + bổ sung hồ sơ
+    def handle(self, *args, limit, post, show, reimport, reclean, **opts):
+        if reimport or reclean:  # không gọi DeepSeek: dùng lại kết quả đã đọc
             from community.models import Post
             from matching import pipeline
-            qs = ImageReading.objects.filter(useful=True).select_related("image__post")
-            if post:
-                qs = qs.filter(image__post_id__in=post)
-            readings = list(qs)
-            st = image_reader.import_lists(readings)
-            for p in Post.objects.filter(pk__in={r.image.post_id for r in readings}).select_related("match_item"):
-                pipeline.upsert_item_for_post(p)
+            st = image_reader.reclean_readings() if reclean else image_reader.sync_list_records()
+            post_ids = set(ImageReading.objects.values_list("image__post_id", flat=True).distinct())
+            for p in Post.objects.filter(pk__in=post_ids).select_related("match_item"):
+                pipeline.upsert_item_for_post(p)  # bổ sung lại hồ sơ so khớp từ kết quả đã lọc
             self.stdout.write(json.dumps(st, ensure_ascii=False))
             return
         if not llm.enabled():

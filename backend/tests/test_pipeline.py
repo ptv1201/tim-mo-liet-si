@@ -4,7 +4,7 @@ from django.test import TestCase
 from community.models import Comment, Notification, Post, Profile
 from matching import pipeline
 from matching.models import Extraction, MartyrRecord, MatchItem, MatchPair
-from matching.services import ModerationError, approve, give_consent, reject, send_notification
+from matching.services import ModerationError, approve, give_consent, reject, send_notification, verify
 
 User = get_user_model()
 
@@ -80,6 +80,14 @@ class PipelineTests(TestCase):
         a, b = pair.item_a, pair.item_b
         a.refresh_from_db()
         b.refresh_from_db()
+        # Luật D14: duyệt + gửi thông báo chỉ là gợi ý, CHƯA gộp hồ sơ
+        self.assertIsNone(a.case_id)
+        self.assertIsNone(b.case_id)
+        with self.assertRaises(ModerationError):
+            verify(pair, self.mod, "")  # phải có căn cứ
+        verify(pair, self.mod, "Gia đình đối chiếu giấy báo tử, khớp đơn vị và ngày hy sinh")
+        a.refresh_from_db()
+        b.refresh_from_db()
         self.assertIsNotNone(a.case_id)
         self.assertEqual(a.case_id, b.case_id)
         # Sửa bài sau khi đã gửi: trạng thái giữ nguyên
@@ -87,6 +95,17 @@ class PipelineTests(TestCase):
         self.seek.save()
         pipeline.run()
         self.assertEqual(self._pair().status, MatchPair.Status.NOTIFIED)
+        # Sau đó phát hiện KHÔNG khớp: tách hồ sơ, từ chối, báo lại cho hai người đăng
+        pair = self._pair()
+        with self.assertRaises(ModerationError):
+            reject(pair, self.mod, "")
+        reject(pair, self.mod, "Sở LĐ-TB&XH xác nhận khác quê")
+        a.refresh_from_db()
+        b.refresh_from_db()
+        self.assertIsNone(a.case_id)
+        self.assertIsNone(b.case_id)
+        self.assertEqual(self._pair().status, MatchPair.Status.REJECTED)
+        self.assertEqual(Notification.objects.filter(kind="match", title__contains="KHÔNG khớp").count(), 2)
 
     def test_consent_flow_notifies_staff(self):
         pipeline.run()
@@ -160,7 +179,11 @@ class PipelineTests(TestCase):
         pipeline.run()
         dup = MatchPair.objects.filter(item_a__kind="record", item_b__kind="record")
         self.assertEqual(dup.count(), 1)
-        self.assertEqual(dup.get().status, MatchPair.Status.PENDING)
+        # 100 điểm, cùng nguồn: tự gộp (luật M27); khác nguồn hoặc dưới 100 điểm thì vẫn chờ người duyệt
+        pair = dup.get()
+        self.assertEqual(pair.status, MatchPair.Status.APPROVED if pair.score >= 99.95 else MatchPair.Status.PENDING)
+        if pair.status == MatchPair.Status.APPROVED:
+            self.assertIn("cùng nguồn", pair.review_note)
 
     def test_duplicate_requires_near_identical_name(self):
         MartyrRecord.objects.create(full_name="Nguyễn Văn Sơn", death_year=1972, hometown="Yên Định, Thanh Hóa",
@@ -170,7 +193,9 @@ class PipelineTests(TestCase):
         MartyrRecord.objects.create(full_name="Nguyễn Văn Sơn", death_year=1972, hometown="Thanh Hoá",
                                     source="b", source_ref="3")
         pipeline.run()
-        dup = MatchPair.objects.filter(item_a__kind="record", item_b__kind="record", status=MatchPair.Status.PENDING)
+        # cặp 1–3 lên hàng chờ, hoặc đã tự gộp nếu đạt 100 điểm (luật M27: khác nguồn, cùng tên/quê/năm hy sinh)
+        dup = MatchPair.objects.filter(item_a__kind="record", item_b__kind="record",
+                                       status__in=[MatchPair.Status.PENDING, MatchPair.Status.APPROVED])
         names = {frozenset((p.item_a.record.source_ref, p.item_b.record.source_ref)) for p in dup}
         self.assertEqual(names, {frozenset(("1", "3"))})
 

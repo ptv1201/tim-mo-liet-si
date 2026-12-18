@@ -85,6 +85,14 @@ class PostRepositoryImpl(private val http: HttpClient) : PostRepository {
     override suspend fun reportPost(id: Long, reason: String) { http.post("posts/$id/report/", JSONObject().put("reason", reason)) }
     override suspend fun reportComment(id: Long, reason: String) { http.post("comments/$id/report/", JSONObject().put("reason", reason)) }
     override suspend fun blockUser(userId: Long) { http.post("users/$userId/block/") }
+    override suspend fun uploadFile(postId: Long, bytes: ByteArray, mime: String, fileName: String) {
+        http.upload("posts/$postId/files/", "file", bytes, mime, fileName)
+    }
+
+    override suspend fun removeFile(postId: Long, fileId: Long) {
+        http.post("posts/$postId/files/remove/", JSONObject().put("file_id", fileId))
+    }
+
     override suspend fun uploadImage(postId: Long, bytes: ByteArray, mime: String) =
         http.upload("posts/$postId/images/", "image", bytes, mime, "anh." + mime.substringAfter("/"))
 

@@ -3,6 +3,7 @@ package vn.timmolietsi.app.data.remote
 import org.json.JSONArray
 import org.json.JSONObject
 import vn.timmolietsi.app.domain.model.AdminUser
+import vn.timmolietsi.app.domain.model.PostAttachment
 import vn.timmolietsi.app.domain.model.AppConfig
 import vn.timmolietsi.app.domain.model.AppNotification
 import vn.timmolietsi.app.domain.model.Author
@@ -18,6 +19,7 @@ import vn.timmolietsi.app.domain.model.MatchSummary
 import vn.timmolietsi.app.domain.model.MatchingRun
 import vn.timmolietsi.app.domain.model.ModerationSummary
 import vn.timmolietsi.app.domain.model.MyMatch
+import vn.timmolietsi.app.domain.model.OtherSource
 import vn.timmolietsi.app.domain.model.Post
 import vn.timmolietsi.app.domain.model.PostDraft
 import vn.timmolietsi.app.domain.model.PostKind
@@ -85,6 +87,13 @@ fun JSONObject.toPost() = Post(
     externalSource = str("external_source"),
     externalUrl = str("external_url"),
     reviewedAt = str("reviewed_at").take(16).replace("T", " "),
+    files = optJSONArray("files").mapObjects {
+        PostAttachment(
+            id = it.getLong("id"), name = it.str("original_name").ifBlank { it.str("url").substringAfterLast("/") },
+            fileUrl = it.str("file"), sourceUrl = it.str("url"), size = it.optInt("size"), status = it.str("status"),
+            statusLabel = it.str("status_label"), note = it.str("note"), importedRecords = it.optInt("imported_records"),
+        )
+    },
 )
 
 fun PostDraft.toJson(includeKind: Boolean): JSONObject {
@@ -122,6 +131,20 @@ fun JSONObject.toRecord() = MartyrRecord(
     original = optJSONObject("original").toStringMap(),
     providerPhone = str("provider_phone"), providerAddress = str("provider_address"),
     contactMode = str("contact_mode").ifBlank { "none" }, nextSteps = optJSONArray("next_steps").strList(),
+    otherSources = optJSONArray("other_sources").let { arr ->
+        if (arr == null) emptyList() else (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            OtherSource(
+                id = o.getLong("id"), source = o.str("source"), sourceKindLabel = o.str("source_kind_label"),
+                fullName = o.str("full_name"),
+                birthYear = if (o.isNull("birth_year")) null else o.optInt("birth_year"),
+                deathYear = if (o.isNull("death_year")) null else o.optInt("death_year"),
+                hometown = o.str("hometown"), cemetery = o.str("cemetery"),
+                graveLocation = o.str("grave_location"), sourceUrl = o.str("source_url"),
+            )
+        }
+    },
+    filledFrom = optJSONObject("filled_from").toStringMap(),
 )
 
 internal fun JSONArray?.strList(): List<String> =
@@ -194,6 +217,7 @@ fun JSONObject.toMatchingRun(): MatchingRun {
 fun JSONObject.toMatchSummary() = MatchSummary(
     id = getLong("id"), score = optDouble("score"), status = str("status"), kind = MatchKind.of(str("kind")),
     aTitle = str("a_title"), bTitle = str("b_title"), llmReason = str("llm_reason"),
+    verified = !isNull("verified_at") && has("verified_at"), verifyNote = str("verify_note"),
 )
 
 private fun JSONObject.toSide() = MatchSide(

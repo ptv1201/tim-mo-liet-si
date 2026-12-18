@@ -1,0 +1,14 @@
+\documentclass[../DoAn.tex]{subfiles}
+\begin{document}
+
+\begin{center}
+    \Large{\textbf{ABSTRACT}}\\
+\end{center}
+\vspace{1cm}
+Information about the graves of Vietnamese war martyrs is scattered across government portals, volunteer websites, social media groups and spreadsheets compiled by local authorities and volunteers. Each source holds only part of the picture: cemetery lists tell where a grave is but rarely record the hometown, while unit-based records contain the hometown and military unit but not the cemetery. Existing tools only support plain-text search within a single source, so these two halves cannot be linked; on social media, relatives' phone numbers are publicly visible and content is not moderated.
+
+This thesis treats the problem as human-in-the-loop entity resolution, an approach chosen because its results are explainable and the final decision stays with a human moderator. The solution consists of a Django REST back end and an Android application. The system collects and normalizes data from six sources into a store of 947,258 source rows, with incremental import, de-duplication at import time into one combined record per martyr (merging automatically only when no field recorded by both sources disagrees), a tolerant importer for arbitrary Excel files, and controlled use of a large language model to read photographed grave lists. The matching formula handles the specifics of Vietnamese names and places, including middle names, diacritic differences, inflated birth years, provinces before and after the 2025 reorganization, military unit designations, and the distance between the place of death and the cemetery. Each of the 29 matching rules and 17 moderation rules records its rationale and legal, historical or statistical basis. The moderation workflow separates ``suggested'' from ``verified'' matches and shares contact details only with the consent of all parties.
+
+On a labelled set of 34 pairs, the system reaches precision, recall and F1 of 1.0 at a threshold of 60. On 300 simulated search posts generated from real records, it retrieves the original grave in 94.0\% of cases in 0.145 seconds per post. The system is covered by 129 automated back-end tests and 27 application tests, all passing.
+
+\end{document}

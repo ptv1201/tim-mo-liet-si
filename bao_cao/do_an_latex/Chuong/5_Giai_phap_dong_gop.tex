@@ -1,0 +1,177 @@
+\documentclass[../DoAn.tex]{subfiles}
+\begin{document}
+
+Chương 4 đã trình bày thiết kế và kết quả xây dựng ở mức tổng thể. Chương này trình bày các đóng góp nổi bật theo hai hướng chính. Hướng thứ nhất là \emph{thu thập và xử lý dữ liệu} (Mục~\ref{section:5.du-lieu}): đưa sáu nguồn rời rạc với chất lượng rất khác nhau về một kho thống nhất, gộp trùng mà không gộp nhầm, chuẩn hóa địa danh qua các thời kỳ, so khớp có căn cứ và đo được chất lượng. Hướng thứ hai là \emph{phân tích nghiệp vụ và thiết kế ứng dụng} (Mục~\ref{section:5.nghiep-vu}): từ dữ liệu bài đăng thật suy ra vai trò, quy trình và các điểm kiểm soát bằng con người, rồi thiết kế ứng dụng cho người dùng phần lớn cao tuổi và có thể vận hành lâu dài sau khi phát hành. Mỗi đóng góp được trình bày theo ba phần: vấn đề, giải pháp và kết quả.
+
+\section{Thu thập và xử lý dữ liệu}
+\label{section:5.du-lieu}
+
+Dữ liệu là phần quyết định chất lượng của hệ thống: thân nhân chỉ tìm được mộ khi thông tin về mộ đã có trong kho và được nhận ra là cùng một người dù mỗi nguồn ghi một kiểu. Mục này trình bày năm đóng góp nối tiếp nhau trên đường đi của dữ liệu: thu thập, gộp trùng, chuẩn hóa, so khớp và đánh giá.
+
+\subsection{Thu thập và nhập dữ liệu nhiều nguồn có kiểm soát}
+\label{section:5.1}
+
+\textbf{Vấn đề.} Dữ liệu đến từ sáu nguồn thuộc năm dạng khác nhau: trang web vẽ bằng JavaScript, trang của cơ quan nhà nước, file Excel mỗi nơi một kiểu, bài đăng văn bản tự do và ảnh chụp danh sách mộ. Các nguồn cập nhật liên tục nên phải nhập lại được mà không nhân đôi; quản trị viên phải nhập được file ``lộn xộn'' mà không cần lập trình; đọc ảnh bằng mô hình ngôn ngữ lớn phải không ``bịa'', gắn đúng bài và kiểm soát được chi phí.
+
+\textbf{Giải pháp.} Crawler nguoiduado.vn đọc thẳng đối tượng dữ liệu AngularJS gắn với mỗi dòng bảng thay vì mở từng trang chi tiết, cho cả hồ sơ theo đơn vị và danh sách mộ theo nghĩa trang (chỉ lấy bảng danh sách, không lấy ảnh bia mộ); crawler chinhsachquandoi.gov.vn chỉ mở trang chi tiết của mã chưa có; crawler mạng xã hội để người dùng tự đăng nhập, che số điện thoại, email, số tài khoản trước khi ghi file, chỉ lưu mã băm có muối thay cho tên người đăng, và đi hết các album ảnh. Mỗi dòng nguồn được băm SHA-256 trên mọi cột (trừ cột số thứ tự); kết hợp với mã nguồn, lệnh nhập thêm dòng mới, cập nhật đúng dòng đổi, bỏ qua dòng giống hệt và giữ nguyên dòng không còn trong file. Mô-đun nhập Excel tự dò dòng tiêu đề trong 20 dòng đầu, nhận tên cột qua bảng từ đồng nghĩa của 23 trường, ghép các cột họ, tên tách rời, đọc mọi sheet, coi ``Chưa rõ'', ``?'' là trống và cảnh báo năm sai kèm số dòng. Khi đọc ảnh (luật D12), mỗi ảnh được gửi kèm tiêu đề bài, kết quả loại người chỉ đọc được một chữ tên và các trường có dấu hiệu đoán; người đọc từ ảnh danh sách thành bản ghi cộng đồng mang mã \code{p\{bài\}-i\{ảnh\}-\{dòng\}} trỏ về đúng ảnh gốc. File đính kèm trong bài (Google Sheets, Drive, \code{.xlsx}) được tự tải và nạp, thay thế bản ghi đọc từ ảnh của cùng bài để không nhân đôi (luật D13).
+
+\textbf{Kết quả.} Kho đạt 947.258 dòng nguồn từ sáu nguồn; Bảng~\ref{tab:chat-luong-nguon} cho thấy các nguồn bổ sung cho nhau: danh sách mộ (Excel) có nghĩa trang nhưng hiếm khi có quê, hồ sơ nguoiduado theo đơn vị có quê và đơn vị nhưng không có nghĩa trang, còn danh sách mộ nguoiduado theo nghĩa trang (536 nghĩa trang) có cả nghĩa trang lẫn quê ở 86,1\% bản ghi nên là cầu nối giữa hai nhóm. Phân tích còn phát hiện năm ``tên'' phổ biến nhất trong kho đều không phải tên người (``Lạc danh'' 10.009, ``Khuyết danh'' 4.027\ldots); luật M05 loại 27.094 mộ không rõ tên khỏi so khớp. Nạp lại file nguoiduado lần hai cho kết quả ``thêm 0, cập nhật 0, giữ nguyên 7.183''. Đọc 1.096 ảnh của 500 bài mất 64 phút, khoảng 0,83 USD, 872 ảnh hữu ích, 1.085/1.085 bản ghi trỏ đúng ảnh và bài gốc; đợt hai đọc 1.886 ảnh danh sách mộ của 110 bài, 1.880 ảnh đọc được, cho 41.678 người. Một file đính kèm 20 sheet, 74.745 dòng được nạp 51.877 bản ghi, 18.868 dòng đã có ở nguồn khác không bị nạp lại.
+
+\begin{table}[H]
+\centering\small
+\caption{Số bản ghi và tỷ lệ có từng trường theo nguồn (\%)}
+\label{tab:chat-luong-nguon}
+\begin{tabular}{@{}p{4.2cm}rrrrrrr@{}}
+\toprule
+\textbf{Nguồn} & \textbf{Bản ghi} & \makecell{\textbf{Năm}\\\textbf{sinh}} & \makecell{\textbf{Năm}\\\textbf{hy sinh}} & \makecell{\textbf{Quê}} & \makecell{\textbf{Đơn}\\\textbf{vị}} & \makecell{\textbf{Nghĩa}\\\textbf{trang}} & \makecell{\textbf{Nơi}\\\textbf{hy sinh}} \\ \midrule
+Danh sách mộ (Excel) & 583.582 & 43,5 & 79,5 & 16,9 & 9,0 & 100 & 0 \\
+File đính kèm bài đăng & 51.877 & 84,6 & 90,5 & 98,6 & 3,0 & 59,6 & 68,5 \\
+chinhsachquandoi.gov.vn & 9.694 & 0 & 100 & 95,9 & 0 & 77,6 & 84,3 \\
+nguoiduado.vn theo đơn vị & 7.183 & 46,3 & 98,7 & 97,8 & 94,7 & 0 & 99,5 \\
+Danh sách đọc từ ảnh & 43.303 & 62,1 & 89,7 & 95,1 & 1,1 & 18,2 & 0,7 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Gộp trùng ngay khi nạp thành bản ghi tổng hợp}
+\label{section:5.gop}
+
+\textbf{Vấn đề.} Danh sách mộ được chép lại qua nhiều nơi: 30.466 trong 43.303 bản ghi đọc từ ảnh (70,4\%) đã có ở nguồn khác, chủ yếu ở file Excel. Cơ chế nhập tăng dần chỉ chống trùng trong \emph{cùng một} nguồn, nên sau khi nạp các nguồn lớn, tìm kiếm hiện một liệt sĩ nhiều lần, hàng chờ duyệt ngập cặp trùng, còn lượt quét so khớp phải đối chiếu lại hàng trăm nghìn bản ghi mất khoảng 14 giờ. Ngược lại, gộp nhầm hai người cùng tên sẽ làm mất một liệt sĩ khỏi kết quả tìm kiếm.
+
+\textbf{Giải pháp.} Mọi lệnh nạp dùng chung một bộ nạp; khi kết thúc, mỗi dòng mới hoặc đã đổi được đối chiếu ngay với bản ghi đã có ở mọi nguồn qua một kênh hẹp có chỉ mục: cùng họ tên chuẩn hóa, cùng năm hy sinh, năm sinh bằng nhau hoặc một bên để trống (luật D15). Cặp đạt điều kiện tự gộp được gộp vào chung hồ sơ liệt sĩ ngay lúc nạp, chỉ bản ghi mới phải quét lại; vì file Excel chỉ 16,9\% ghi quê nhưng 100\% ghi nghĩa trang, ``cùng nghĩa trang và cùng năm sinh'' được coi như cùng quê. Dòng nguồn không bị xóa: mỗi hồ sơ có một bản ghi \emph{đại diện} (đã xác minh, rồi nguồn nhà nước, rồi bản ghi ghi nhiều trường nhất), các bản ghi khác trỏ về nó; tìm kiếm chỉ hiện bản ghi đại diện, kèm mục ``Nguồn khác cùng ghi nhận''. Bản ghi đại diện là bản ghi \emph{tổng hợp}: trường nó để trống được điền từ nguồn khác cùng hồ sơ và ghi rõ lấy từ nguồn nào, không ghi đè giá trị đã có, và tìm được theo cả các trường bổ sung. Hai bản ghi cùng thuộc nguồn cộng đồng (file Excel, danh sách từ ảnh, file đính kèm, nguoiduado) được tự gộp từ 99 điểm thay vì 100 (D16, là một nhánh của luật tự gộp M27 nên áp dụng ngay khi chấm và khi nạp); cặp có nguồn nhà nước hoặc có bài đăng tìm mộ vẫn để người duyệt.
+
+Để không gộp nhầm, máy chỉ tự gộp khi \emph{không có trường nào cả hai nguồn cùng ghi mà ghi khác nhau}, so với cả các bản ghi đã có trong hồ sơ để chặn gộp bắc cầu (luật D17). Khác biệt thuần cách viết không bị tính: hoa thường, dấu câu, vị trí dấu thanh (Hoá / Hóa), viết tắt (NTLS, H1, AT), chữ chỉ cấp hành chính, nhãn vị trí mộ (``Hàng: D'' và ``Khu mộ: 6, Hàng mộ: D, Số mộ: 3''), tên tỉnh cũ và mới (Hải Hưng / Hưng Yên), một bên ghi chi tiết hơn và chứa trọn bên kia, ngày chỉ ghi tháng năm hoặc đảo ngày tháng. Lỗi gõ cũng không bị tính khi có căn cứ đối chiếu: tên một cấp địa danh chỉ khác dấu hoặc sai một chữ cái trong khi cấp khác khớp hẳn (``Hộp Đức, An Thụy, Hải Phòng / ``Hợp Đức, An Thụy, Hải Phòng), viết liền hay rời (IAGRAI / Ia Grai), tên nghĩa trang nằm trọn trong bên kia sau khi bỏ chữ chung (``liên huyện, ``quốc gia), đơn vị so theo phiên hiệu (``D4 - E174 / ``D4E174, ``D2 / ``Tiểu đoàn 2) và bỏ tên chung ``QĐNDVN. Xung đột nội dung thì vẫn bị tính: ngày hy sinh, vị trí mộ, năm sinh, cấp bậc khác nhau, tên xã khác hẳn (Tân Tiến / Tiên Tiến) hoặc khác dấu mà không có cấp nào khác để đối chiếu (Thạnh / Thanh). Cặp hai danh sách cộng đồng từ 99 điểm mà xung đột nội dung được đóng là ``không gộp (người duyệt vẫn mở lại được), các cặp vi phạm khác vào hàng chờ cho người duyệt; bản ghi máy đã gộp trước đó mà vi phạm được tách khỏi hồ sơ.
+
+\textbf{Kết quả.} Nạp 251.619 dòng danh sách mộ theo nghĩa trang mất khoảng 45 phút kể cả bước đối chiếu, thay cho lượt quét ước tính 14 giờ. Khi đo D17 trên 154.897 cặp máy đã gộp, so nguyên văn có 77.105 cặp (50\%) khác nhau ở ít nhất một trường, nhưng phần lớn chỉ khác cách viết; sau khi bỏ khác biệt cách viết còn 26.790 cặp (17\%) khác nội dung, nhiều nhất ở nghĩa trang (12.970), quê (7.841) và ngày hy sinh (4.072). Áp dụng D17, 27.487 bản ghi được tách khỏi hồ sơ (phần lớn do gộp bắc cầu qua một bản ghi thứ ba) và các cặp tương ứng trở lại hàng chờ. Sau cùng, kho có 947.258 dòng nguồn, tìm kiếm hiện 820.739 bản ghi (126.519 dòng trùng được ẩn sau bản ghi đại diện), trong đó 47.320 bản ghi đại diện được bổ sung trường từ nguồn khác, nhiều nhất là vị trí mộ (29.521), cấp bậc (9.372) và quê quán (5.485). Tỷ lệ trùng khác nhau rõ rệt giữa các nguồn: 70,4\% bản ghi đọc từ ảnh và 31,5\% danh sách nguoiduado theo nghĩa trang đã có ở nguồn khác, so với 6,4\% ở hồ sơ theo đơn vị.
+
+Sau khi nạp và tách, lượt quét nhanh đối chiếu 229.777 phiếu so khớp mới hoặc vừa đổi với toàn kho. Lần đo đầu, trong 30.798 cặp nghi trùng từ 99 điểm còn chờ, 30.706 cặp bị D17 giữ lại; phân loại cho thấy khoảng 7.100 cặp chỉ khác cách viết hoặc gõ sai một chữ, nên D17 được sửa để chỉ chặn xung đột nội dung như mô tả ở trên. Chạy lại, 6.831 cặp được gộp thêm; tìm kiếm còn 815.280 bản ghi, 48.902 bản ghi đại diện có thông tin tổng hợp. 23.873 cặp nghi trùng từ 99 điểm còn lại có xung đột nội dung, nhiều nhất ở nghĩa trang (10.808: tên khác nhau, có thể do cất bốc quy tập hoặc hai người cùng tên), ngày hy sinh (4.070), quê (2.786) và vị trí mộ (1.938); theo D17 các cặp này được đóng là ``không gộp, mỗi bản ghi vẫn hiện riêng trong tìm kiếm. Hàng chờ duyệt giảm từ 55.265 xuống 24.559 cặp, trong đó 291 cặp bài tìm mộ -- bản ghi (127 cặp từ 90 điểm) là kết quả cần báo cho gia đình; phần còn lại là cặp nghi trùng 80--98 điểm hoặc có nguồn nhà nước, vẫn để người duyệt.
+\subsection{Chuẩn hóa địa danh qua các thời kỳ}
+\label{section:5.2}
+
+\textbf{Vấn đề.} Cùng một xã có thể được ghi là ``Nam Định'', ``Hà Nam Ninh'' (1976--1991) hay ``Ninh Bình'' (từ 2025). Chỉ so chuỗi thì ba cách ghi là ba nơi; chỉ quy về 34 tỉnh mới thì ``Thái Bình'' và ``Hưng Yên'' bị coi là cùng quê, trong khi thời kháng chiến là hai tỉnh riêng. Ngoài ra, liệt sĩ thường được an táng gần nơi hy sinh, nhưng thông tin này chưa được dùng.
+
+\textbf{Giải pháp.} Hệ thống xây dựng bảng tra từ mọi tên tỉnh từng tồn tại sang hai tập: tỉnh mới (34 mã theo Nghị quyết 202/2025/QH15~\cite{nq202_2025}) và tỉnh cũ (63 tỉnh); 20 tỉnh hợp nhất sau năm 1975 được ánh xạ sang tập tỉnh thành phần, ví dụ ``Hà Nam Ninh'' $\rightarrow$ \{Hà Nam, Nam Định, Ninh Bình\}. Tên dài được khớp trước (``Hà Nam Ninh'' trước ``Hà Nam''); Hà Tây được coi cùng tỉnh cũ với Hà Nội~\cite{nq15_2008}; ``Gia Định'' không được dùng làm tên tỉnh vì trùng ``gia đình'' sau khi bỏ dấu. Độ giống tỉnh bằng 0 nếu không có tỉnh mới chung, bằng 0,3 nếu cùng tỉnh mới nhưng tỉnh cũ khác nhau (M09), còn lại bằng 1. Hệ thống còn lưu tọa độ tỉnh lỵ 63 tỉnh cũ: nơi hy sinh (hoặc địa bàn quân khu, tỉnh đội) của một bên được so với tỉnh có nghĩa trang của bên kia, khoảng cách $\le$ 60, 150, 300, 600 km và xa hơn cho độ giống 1,0; 0,85; 0,6; 0,3; 0,1 (luật M29); nghĩa trang ở quê quán không được dùng vì hài cốt có thể đã đưa về quê.
+
+\textbf{Kết quả.} Trên bộ cặp có nhãn, các cặp ``Hà Nam Ninh / Nam Định'', ``Nghệ Tĩnh / Hà Tĩnh'', ``Hà Tây / Hà Nội'' được 100 điểm, còn các cặp trùng tên, trùng năm nhưng ``Thái Bình / Hưng Yên'', ``Hà Nam / Nam Định'' chỉ được 55 điểm và không vào hàng chờ; trước khi có tập tỉnh cũ, hai cặp khác người này đều được 85 điểm.
+
+\subsection{Công thức so khớp cho tên tiếng Việt với hệ thống luật có căn cứ}
+\label{section:5.3}
+
+\textbf{Vấn đề.} Công thức phải không báo nhầm (tên phổ biến có hàng trăm người), không bỏ sót (giấy tờ thiếu tên đệm, lệch năm, gõ không dấu), giải thích được từng con số, và chạy nhanh trên gần một triệu bản ghi.
+
+\textbf{Giải pháp.} Hệ thống tìm ứng viên qua nhiều kênh có chỉ mục, mỗi kênh một giới hạn: trùng nguyên họ tên, cùng tên gọi và cùng tỉnh, cùng tên gọi và năm hy sinh hoặc năm sinh lệch tối đa 2, cùng tỉnh và năm sinh gần, và tên gần giống theo trigram; nhiều kênh giúp không bỏ sót đúng người trong hàng nghìn ``Nguyễn Văn An''. Độ giống tên xuất phát từ ratio (công thức~\eqref{eq:ratio}) rồi áp luật theo cấu trúc tên: chỉ thiếu tên đệm vẫn ít nhất 0,85 (M03); khác tên gọi tối đa 0,5 (M01); khác họ tối đa 0,65 (M02); cả hai ghi tên đệm mà khác nhau tối đa 0,6 (M25); giống khi bỏ dấu nhưng khác dấu tối đa 0,8 nếu ở tên gọi, 0,9 nếu ở họ hoặc tên đệm (M28). Năm sinh cho lệch tới 5 năm vì khai tăng tuổi để nhập ngũ (M06); năm hy sinh chỉ cho lệch tới 2 năm (M26); đơn vị khác cấp (trung đoàn 24, sư đoàn 304) không bị coi là mâu thuẫn (M13). Điểm được tính theo
+\begin{equation}\label{eq:diem}
+\text{điểm} = 100 \cdot \frac{\sum_{f\in F} w_f s_f}{W} \cdot \left(0{,}6 + 0{,}4\min\left(1, \frac{W}{60}\right)\right), \qquad W = \sum_{f\in F} w_f ,
+\end{equation}
+trong đó $F$ là tập trường cả hai bên cùng có (trường thiếu không cộng không trừ), $s_f$ là độ giống, $w_f$ là trọng số cho trong Bảng~\ref{tab:trong-so}, thừa số thứ hai là hệ số độ phủ. Sau khi tính theo công thức~\eqref{eq:diem}, các luật chặn được áp dụng: tên giống dưới 0,7 thì tối đa 40 (M17); chỉ trùng tên thì tối đa 45 (M18); không có bằng chứng mạnh (quê, đơn vị, cha mẹ, nghĩa trang) và ít hơn hai trường ngoài tên khớp thì tối đa 55 (M19); số mâu thuẫn không ít hơn số bằng chứng mạnh thì tối đa 55 (M24). Cả ba mức đều dưới ngưỡng hàng chờ 60. Cặp đạt 100 điểm thuộc loại trùng chắc chắn (cùng nguồn, hai danh sách mộ cùng họ tên, quê, năm hy sinh, bài đăng lại) được tự gộp ngay khi chấm (M27); cặp khác dấu, mộ không rõ tên, cặp bài -- bản ghi không bao giờ tự gộp.
+
+\begin{table}[H]
+\centering\small
+\caption{Trọng số các trường trong công thức score-v9}
+\label{tab:trong-so}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcccccccccc@{}}
+\toprule
+\textbf{Trường} & Họ tên & Năm sinh & Năm hy sinh & Tỉnh & Huyện & Xã & Đơn vị & Cha mẹ & Nghĩa trang & Hy sinh $\leftrightarrow$ nghĩa trang \\ \midrule
+\textbf{Trọng số} & 35 & 10 & 15 & 15 & 5 & 5 & 15 & 5 & 5 & 8 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Ví dụ, ``Nguyễn Văn An, sinh 1950, hy sinh 1972, quê Nam Định'' và bản ghi giống hệt nhưng sinh 1951 có $W = 75$, tổng tích 74, điểm $98{,}7$ và vào hàng chờ; nếu hai bên chỉ có ``Nguyễn Văn An, hy sinh 1972'' thì điểm trước khi chặn là 93,3 nhưng luật M19 chặn ở 55, vì trong kho có 50 người như vậy. Mọi con số được mô tả trong danh mục 29 luật so khớp và 17 quy tắc kiểm duyệt (Phụ lục~\ref{appendix:luat}); mỗi luật có tác dụng, nguyên nhân, căn cứ, loại căn cứ và vị trí trong mã nguồn; mỗi cặp lưu danh sách luật đã quyết định điểm để hiển thị ``Vì sao điểm là X'' cho kiểm duyệt viên. Công thức có số phiên bản; khi đổi công thức, chỉ các cặp bị ảnh hưởng được chấm lại.
+
+\textbf{Kết quả.} Bảng~\ref{tab:tien-hoa} tóm tắt các lần cải tiến, mỗi lần dựa trên một vấn đề đo được. Mỗi bài chỉ phải chấm khoảng 730 ứng viên, mất 0,145 giây. Tự gộp theo M27 đưa hàng chờ cặp 100 điểm từ 472 xuống 24 cặp, đều là loại cố ý để người duyệt xem.
+
+\begin{table}[H]
+\centering\small
+\caption{Các lần cải tiến công thức so khớp}
+\label{tab:tien-hoa}
+\begin{tabularx}{\textwidth}{@{}p{1.7cm}p{5cm}X@{}}
+\toprule
+\textbf{Phiên bản} & \textbf{Vấn đề phát hiện} & \textbf{Thay đổi và tác dụng} \\ \midrule
+score-v7 & 4 cặp khác người được 64--86 điểm & Luật mâu thuẫn M24; precision 0,75 $\rightarrow$ 1,0; cặp bài chờ duyệt 125 $\rightarrow$ 2 \\
+score-v8 & 57\% cặp bài chờ duyệt khác tên đệm nhưng được 87--92 điểm & M25 (tên đệm), M26 (năm hy sinh); số cặp này về 0 \\
+score-v9 & ``Nguyễn Trí Thức / Nguyễn Tri Thức'' được 100 điểm, bị tự gộp & M28 (khác dấu), M29 (khoảng cách); tách lại 123 cặp tự gộp khác dấu \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Phương pháp và kết quả đánh giá chất lượng so khớp}
+\label{section:5.5}
+
+\textbf{Vấn đề.} Chưa có đủ quyết định của người duyệt thật để đo precision; cần phương pháp chạy lại được sau mỗi lần sửa công thức, đo cả báo nhầm lẫn bỏ sót, phản ánh dữ liệu thật.
+
+\textbf{Giải pháp.} Lệnh \code{evaluate\_matching} thực hiện hai phép đo. Phép thứ nhất dùng bộ 34 cặp có nhãn (17 cùng người, 17 khác người), mỗi cặp mô phỏng một tình huống thật như thiếu tên đệm, khai tăng tuổi, tỉnh hợp nhất, An / Anh, Thái Bình / Hưng Yên; bộ này đồng thời là kiểm thử hồi quy. Phép thứ hai lấy ngẫu nhiên 300 bản ghi thật, làm nhiễu như người thật hay ghi (bỏ tên đệm, gõ không dấu, lệch năm, khai tăng tuổi, chỉ nhớ huyện hoặc tỉnh, không nhớ quê), chạy đúng quy trình của hệ thống và xem có tìm lại được bản ghi gốc không (seed 42).
+
+\textbf{Kết quả.} Trên bộ 34 cặp có nhãn, score-v9 đạt precision, recall và F1 theo công thức~\eqref{eq:prf} đều bằng 1,0 tại ngưỡng 60 (17 TP, 0 FP, 0 FN, 17 TN). Hình~\ref{fig:f1-nguong} cho thấy 60 là ngưỡng thấp nhất đạt F1 bằng 1,0. Vì bộ cặp do tác giả tự xây dựng và công thức đã được điều chỉnh theo nó, kết quả này chủ yếu có giá trị phát hiện lỗi và chống lùi chất lượng; chính bộ cặp đã phát hiện vấn đề dẫn tới luật M24 và M25.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.75\textwidth,height=4.6cm,xlabel={Ngưỡng điểm},ylabel={F1},
+  xmin=28,xmax=92,ymin=0.6,ymax=1.04,xtick={30,40,50,60,70,80,90},
+  ytick={0.6,0.7,0.8,0.9,1.0},grid=major,grid style={vien!40},
+  yticklabel style={/pgf/number format/.cd,fixed,fixed zerofill,precision=1,use comma},
+  every axis plot/.append style={line width=1pt}]
+\addplot[color=xanh,mark=*] coordinates {(30,0.667)(35,0.68)(40,0.68)(45,0.81)(50,0.829)(55,0.829)(60,1.0)(65,1.0)(70,1.0)(75,1.0)(80,1.0)(85,1.0)(90,0.97)};
+\draw[dashed,loi] (axis cs:60,0.6) -- (axis cs:60,1.04);
+\end{axis}
+\end{tikzpicture}
+\caption{F1 theo ngưỡng trên bộ 34 cặp có nhãn (score-v9)}
+\label{fig:f1-nguong}
+\end{figure}
+
+Trên 300 bài giả lập từ dữ liệu thật, hệ thống tìm lại đúng bản ghi gốc với điểm từ 60 trở lên trong 94,0\% trường hợp, bản ghi gốc đứng đầu danh sách 73,7\%, trung bình 1,21 cặp khác lọt ngưỡng mỗi bài (không cặp nào do khác tên đệm), 732 ứng viên và 0,145 giây mỗi bài. Hình~\ref{fig:recall-nhieu} cho thấy hệ thống chịu tốt các lỗi ghi phổ biến; trường hợp yếu nhất là không nhớ quê (60,0\%), khi chỉ còn tên và năm thì luật M19 cố ý chặn ở 55 để giữ precision, và các cặp này vẫn hiện khi quét kỹ. Giới hạn của phép đo là nhiễu do máy tạo chứ chưa phải bài thật của thân nhân.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[xbar,width=0.66\textwidth,height=5.6cm,xmin=0,xmax=112,xlabel={Tỷ lệ tìm lại (\%)},
+  ytick={1,2,3,4,5,6,7,8},
+  yticklabels={Không nhớ quê (45),Bỏ tên đệm (85),Năm hy sinh lệch 1 (56),Khai tăng tuổi (16),Gõ không dấu (56),Năm sinh lệch 1 (13),Chỉ nhớ huyện/tỉnh (255),Ít nhiễu (117)},
+  y tick label style={font=\scriptsize},bar width=6pt,ymin=0.4,ymax=8.6,
+  nodes near coords,nodes near coords style={font=\scriptsize,anchor=west},
+  /pgf/number format/.cd,fixed,precision=1,use comma]
+\addplot[fill=xanh!60,draw=xanh] coordinates {(60.0,1)(87.1,2)(89.3,3)(93.8,4)(96.4,5)(100,6)(100,7)(100,8)};
+\end{axis}
+\end{tikzpicture}
+\caption{Tỷ lệ tìm lại bản ghi gốc theo kiểu nhiễu (số bài trong ngoặc)}
+\label{fig:recall-nhieu}
+\end{figure}
+
+\section{Phân tích nghiệp vụ và thiết kế ứng dụng}
+\label{section:5.nghiep-vu}
+
+Kỹ thuật so khớp chỉ có ích khi đặt trong một quy trình mà thân nhân, người cung cấp thông tin và kiểm duyệt viên đều dùng được và tin được. Mục này trình bày ba đóng góp: phân tích nghiệp vụ từ dữ liệu thật, quy trình kiểm duyệt tách bạch gợi ý với xác minh, và thiết kế ứng dụng.
+
+\subsection{Phân tích nghiệp vụ dựa trên dữ liệu bài đăng thật}
+\label{section:5.phan-tich}
+
+\textbf{Vấn đề.} Các nhóm tìm mộ trên mạng xã hội không có quy trình: ai cũng đăng được, thông tin nằm lẫn trong lời kể hoặc trong ảnh, số điện thoại để công khai, và không có ai chịu trách nhiệm xác nhận một lời gợi ý là đúng. Nếu chỉ sao chép mô hình đó lên ứng dụng, hệ thống sẽ thừa hưởng cả rủi ro lộ thông tin cá nhân, lừa đảo đòi phí và báo nhầm cho gia đình.
+
+\textbf{Giải pháp.} Yêu cầu được rút ra từ chính dữ liệu thay vì giả định. Phân tích 500 bài đăng cho thấy chỉ 112 bài ghi rõ họ tên liệt sĩ trong phần chữ, phần còn lại để thông tin trong ảnh hoặc gọi theo quan hệ họ hàng; từ đó hệ thống phải đọc được cả văn bản tự do lẫn ảnh danh sách, và phải có cách đăng bài không cần điền biểu mẫu. Dữ liệu được phân thành hai loại có nghiệp vụ khác nhau: \emph{bài đăng} có người đăng chịu trách nhiệm và có thể được kết nối liên hệ, còn \emph{bản ghi sưu tầm} (khoảng 98\% kho) không có người liên hệ nên chỉ dẫn về bài gốc và các bước tiếp theo (luật D11). Người dùng được chia thành ba vai trò với quyền tách biệt: người dùng đăng bài, tìm kiếm, gửi yêu cầu liên hệ; kiểm duyệt viên duyệt bài, xem cặp khớp, chuyển liên hệ, xác minh; quản trị viên quản lý tài khoản, cập nhật dữ liệu nguồn và chạy quét. Quy trình chính có ba điểm kiểm soát bằng con người (Hình~\ref{fig:qt-chinh}): duyệt bài trước khi công khai, quyết định có báo cho các bên, và xác minh trước khi gộp hồ sơ. Mỗi quy tắc nghiệp vụ được ghi thành một luật có mã, căn cứ (dữ liệu đo, văn bản pháp luật hoặc yêu cầu của chủ dự án) và vị trí trong mã nguồn; danh mục luật được máy chủ trả qua API và sinh tự động thành phụ lục của đồ án, nên tài liệu không lệch khỏi mã.
+
+\textbf{Kết quả.} Phân tích cho ra biểu đồ use case tổng quát, hai biểu đồ use case phân rã và hai quy trình nghiệp vụ ở Chương~2, 17 quy tắc kiểm duyệt (D01--D17) và 29 luật so khớp (M01--M29), mỗi luật đều ghi căn cứ. Nhiều luật xuất phát trực tiếp từ một con số đo trên dữ liệu thật, như mộ không rõ tên chiếm 5 ``tên'' phổ biến nhất kho (M05), 57\% cặp chờ duyệt khác tên đệm (M25), hay 17\% cặp từng tự gộp có trường hai nguồn ghi khác nhau (D17).
+
+\subsection{Quy trình kiểm duyệt tách bạch gợi ý với xác minh}
+\label{section:5.4}
+
+\textbf{Vấn đề.} Điểm khớp cao chưa chứng minh được là cùng một liệt sĩ; xác định danh tính thuộc thẩm quyền nhà nước~\cite{pl02_2020,nd131_2021}. Nếu gộp hai bên vào hồ sơ ngay khi duyệt, hồ sơ sai sẽ lan sang các lần so khớp sau. Việc kết nối còn phải tránh lộ số điện thoại và lừa đảo đòi phí~\cite{blhs2015}, trong khi khoảng 98\% bản ghi không có người cung cấp trong hệ thống.
+
+\textbf{Giải pháp.} Với cặp có bài đăng, ``Duyệt'' và ``Gửi thông báo'' chỉ là gợi ý, thông báo luôn kèm câu ``GỢI Ý, CHƯA XÁC MINH''; hai bên chỉ được gộp vào hồ sơ khi kiểm duyệt viên ``Xác minh khớp'' kèm căn cứ; phát hiện sai thì ``Không khớp'' tách hồ sơ, chuyển cặp sang từ chối và báo lại cho người đã nhận thông báo (luật D14). Mỗi thành viên hồ sơ ghi lại cặp đã đưa nó vào nên việc tách chỉ gỡ đúng phần do cặp đó gắn vào. Mọi chuyển trạng thái đi qua tầng dịch vụ có kiểm tra điều kiện (Hình~\ref{fig:trang-thai-cap}). Liên hệ chỉ được chia sẻ khi các bên đồng ý và qua kiểm duyệt viên, theo Nghị định 13/2023/NĐ-CP~\cite{nd13_2023}; API phía người dùng không bao giờ trả số điện thoại; mỗi người tối đa 5 yêu cầu mỗi ngày (D07, D10). Dữ liệu sưu tầm không có nút liên hệ mà có đường dẫn tới bài gốc và thẻ ``Bước tiếp theo'' (liên hệ ban quản lý nghĩa trang, cơ quan quản lý người có công, giấy tờ cần mang, cảnh báo không trả tiền) (D11). Mọi bài phải được duyệt trước khi công khai~\cite{nd147_2024}, bài sửa phải duyệt lại, nội dung có từ khóa như ``chuyển khoản'', ``ngoại cảm'' tự được gắn cờ (D01--D05); mọi thao tác ghi nhật ký không sửa xóa được.
+
+\textbf{Kết quả.} Khi áp dụng D14, hệ thống rà các cặp đã duyệt có bài đăng và tách một cặp từng được duyệt mà chưa có căn cứ xác minh, giữ ở trạng thái chờ xác minh. 83.875 hồ sơ liệt sĩ có từ hai bản ghi trở lên đều hình thành từ cặp đã xác minh hoặc trùng dữ liệu không mâu thuẫn (D17). Màn hình xem xét cặp phân biệt rõ ``chờ duyệt'', ``mới là gợi ý'' và ``đã xác minh''.
+
+
+\subsection{Thiết kế ứng dụng cho người dùng cao tuổi và vận hành lâu dài}
+\label{section:5.thiet-ke}
+
+\textbf{Vấn đề.} Người tìm mộ thường là thân nhân cao tuổi, ngại điền hàng chục ô và quen chép lại giấy báo tử hoặc kể bằng lời. Kết quả tìm kiếm phải dễ hiểu dù phía sau là gần một triệu dòng từ nhiều nguồn ghi lệch nhau. Sau khi phát hành, các thông báo, lời khuyên đăng bài và yêu cầu cập nhật phiên bản phải đổi được mà không bắt người dùng cài bản mới; mã nguồn phải đủ rõ ràng để nhiều màn hình vẫn kiểm thử được.
+
+\textbf{Giải pháp.} \emph{Đăng bài một ô}: người dùng chỉ cần chép hoặc kể vào một ô; máy chủ đoán loại bài (tìm mộ hay cung cấp thông tin) và trích họ tên, năm sinh, năm hy sinh, quê, đơn vị, nghĩa trang bằng chính bộ luật trích xuất của phần so khớp, trả về phần ``máy hiểu được'' để người đăng xem lại và sửa trước khi gửi; văn bản gốc luôn được giữ nguyên nên không mất thông tin nếu máy trích sai, và bài vẫn đi qua cùng luật kiểm duyệt với biểu mẫu đầy đủ. \emph{Tìm kiếm một ô} trả về cả bài đăng và bản ghi; mỗi liệt sĩ chỉ hiện một lần bằng bản ghi tổng hợp, trường bổ sung ghi rõ ``Bổ sung từ nguồn khác'' kèm tên nguồn, dữ liệu cộng đồng mang nhãn chưa xác minh, và từ kết quả có thể gửi yêu cầu liên hệ ngay. \emph{Cấu hình do máy chủ quyết định}: mỗi lần mở, ứng dụng đọc \code{/api/app-config/} gồm phiên bản tối thiểu (bản cũ hơn bị chặn và được dẫn tới trang cập nhật), phiên bản mới nhất (nhắc nhẹ), thông báo chung và lời khuyên khi đăng bài; quản trị viên sửa trên trang quản trị. Quản trị viên cũng bấm nút trong ứng dụng để cập nhật một nguồn dữ liệu: máy chủ chạy crawler ở nền, nhập tăng dần và quét nhanh, có nhịp tim và nút dừng. Về kiến trúc, ứng dụng theo Clean Architecture với mô hình MVI: mỗi màn hình có một trạng thái bất biến, một tập hành động và một tập hiệu ứng một lần, khai báo bằng \code{sealed interface}; tầng \code{domain} không phụ thuộc Android nên use case kiểm thử được bằng repository giả.
+
+\textbf{Kết quả.} Ứng dụng có các nhóm màn hình đăng nhập, tìm kiếm, bài đăng, bản ghi, liên hệ, thông báo, hồ sơ cá nhân, kiểm duyệt và quản trị cho ba vai trò, được kiểm thử bằng 27 ca kiểm thử đơn vị ở phía ứng dụng và 129 ca ở máy chủ. Với đoạn kể ``Gia đình tôi tìm mộ liệt sĩ Nguyễn Văn Hoạt, sinh năm 1950, quê xã Hải Anh, huyện Hải Hậu, Nam Định\ldots'', đăng bài một ô nhận đúng loại bài tìm mộ, họ tên, năm sinh, năm hy sinh và ba cấp quê quán; người đăng sửa lại họ tên trước khi gửi, bài vào hàng chờ duyệt với nguyên văn được giữ lại; văn bản có số điện thoại được cảnh báo trước khi gửi. Các nội dung thông báo, lời khuyên đăng bài và phiên bản tối thiểu nằm trên máy chủ nên đổi được mà không cần phát hành lại ứng dụng.
+
+Chương này đã trình bày các đóng góp theo hai hướng. Về thu thập và xử lý dữ liệu: nhập tăng dần cho sáu nguồn tạo nên kho 947.258 dòng nguồn; gộp trùng ngay khi nạp thành bản ghi tổng hợp và chỉ tự gộp khi các nguồn không xung đột nội dung (D15--D17); chuẩn hóa địa danh qua các thời kỳ; công thức so khớp với 29 luật có căn cứ; và phương pháp đánh giá chạy lại được, đạt F1 bằng 1,0 trên bộ cặp có nhãn và tìm lại đúng mộ gốc 94,0\% trên dữ liệu thật. Về phân tích nghiệp vụ và thiết kế ứng dụng: vai trò, loại dữ liệu và điểm kiểm soát được rút ra từ dữ liệu bài đăng thật; quy trình kiểm duyệt tách bạch gợi ý với xác minh và chỉ chia sẻ liên hệ khi các bên đồng ý; ứng dụng đăng bài và tìm kiếm một ô cho người dùng cao tuổi, cấu hình được từ máy chủ sau khi phát hành. Chương tiếp theo tổng kết đồ án và nêu hướng phát triển.
+
+\end{document}

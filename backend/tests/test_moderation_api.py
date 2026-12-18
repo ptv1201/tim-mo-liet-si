@@ -79,7 +79,7 @@ class ModerationApiTests(TestCase):
         self.assertEqual(lst[0]["kind"], "seeking_found")
         pid = lst[0]["id"]
         d = m.get(f"/api/mod/matches/{pid}/").json()
-        self.assertEqual(len(d["rows"]), 9)
+        self.assertEqual(len(d["rows"]), 10)  # + hàng "nơi hy sinh ↔ nghĩa trang" (M29)
         self.assertIn("contact", d["a"])
         r = m.post(f"/api/mod/matches/{pid}/act/", {"action": "approve_notify"}, format="json")
         self.assertEqual(r.json()["status"], "notified")

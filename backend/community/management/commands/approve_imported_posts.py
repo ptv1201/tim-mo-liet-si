@@ -1,11 +1,11 @@
-"""Duyệt hàng loạt bài nhập từ nguồn ngoài (nhóm Facebook) đang chờ duyệt, TRỪ bài chỉ có ảnh.
+"""Duyệt hàng loạt bài nhập từ nguồn ngoài (nhóm Facebook) đang chờ duyệt, TRỪ bài không có thông tin.
 
     python manage.py approve_imported_posts                  # xem trước
     python manage.py approve_imported_posts --apply --actor admin@demo.vn
 
-"Chỉ có ảnh" = tiêu đề do hệ thống đặt "(…, chỉ có ảnh)", hoặc phần chữ dưới 60 ký tự mà bộ trích xuất không
-tìm thấy họ tên, năm hay đơn vị nào: thông tin nằm trong ảnh, máy không so khớp được, cần người đọc ảnh
-rồi chép ra chữ trước khi duyệt. Các bài này được giữ ở trạng thái chờ duyệt.
+"Không có thông tin" = phần chữ dưới 60 ký tự, bộ trích xuất không tìm thấy họ tên, năm hay đơn vị nào, VÀ
+không ảnh nào của bài đọc được thông tin liệt sĩ (DeepSeek, luật D12). Bài chỉ có ảnh mà ảnh đọc được (giấy báo
+tử, bia mộ…) thì vẫn duyệt. Bài không có thông tin được giữ ở trạng thái chờ duyệt để người xem.
 Mỗi bài duyệt được ghi AuditLog "post_approve" kèm ghi chú duyệt hàng loạt.
 """
 from django.contrib.auth import get_user_model
@@ -18,10 +18,14 @@ from matching.extract import rule_extract
 from matching.services import log_action
 
 User = get_user_model()
-NOTE = "Duyệt hàng loạt bài nhập từ nhóm Facebook (đã loại bài chỉ có ảnh)."
+NOTE = "Duyệt hàng loạt bài nhập từ nhóm Facebook (đã loại bài không có thông tin trong chữ lẫn ảnh)."
 
 
 def image_only(post: Post) -> bool:
+    """Bài không có thông tin dùng được: chữ quá ít, không trích được gì, và không ảnh nào đọc ra thông tin."""
+    from matching.models import ImageReading
+    if ImageReading.objects.filter(image__post=post, useful=True).exists():
+        return False
     text = (post.body or "").strip()
     if "chỉ có ảnh" in post.title:
         return True

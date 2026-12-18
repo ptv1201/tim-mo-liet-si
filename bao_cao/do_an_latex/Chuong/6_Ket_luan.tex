@@ -1,0 +1,15 @@
+\documentclass[../DoAn.tex]{subfiles}
+\begin{document}
+\section{Kết luận}
+
+Đồ án đã xây dựng hệ thống hỗ trợ tìm kiếm thông tin mộ liệt sĩ gồm máy chủ Django REST và ứng dụng Android. So với các giải pháp hiện có, hệ thống có ba điểm khác biệt: gom sáu nguồn vào một kho 947.258 dòng nguồn đã chuẩn hóa, gộp trùng ngay khi nạp để mỗi liệt sĩ hiện một lần dưới dạng bản ghi tổng hợp từ mọi nguồn, và tìm kiếm thống nhất trên toàn kho; tự động gợi ý các thông tin có khả năng nói về cùng một liệt sĩ, hiểu được tên tỉnh qua các thời kỳ và giải thích được từng con số trong điểm khớp; và kết nối thân nhân với người có thông tin qua người kiểm duyệt mà không công khai số điện thoại. Đối chiếu với mục tiêu ở Chương 1, các chức năng chính đã hoàn thành, với F1 bằng 1,0 trên bộ cặp có nhãn, tỷ lệ tìm lại 94,0\% trên dữ liệu thật và 156 kiểm thử tự động đều đạt.
+
+Đồ án còn một số hạn chế: chất lượng so khớp chưa được đo bằng quyết định của người duyệt thật trên mẫu đủ lớn; nguồn gốc file danh sách mộ lớn nhất chưa được xác minh với cơ quan quản lý; hệ thống chưa được triển khai cho người dùng thật; một số tên tỉnh lịch sử như Nam Hà (1965--1975, 1992--1996) chưa có trong bảng quy đổi; token đăng nhập chưa có thời hạn; và dữ liệu thu thập từ nhóm mạng xã hội cần sự đồng ý của quản trị nhóm, người đăng trước khi công khai.
+
+Quá trình thực hiện cho bốn bài học. Thứ nhất, \emph{đo trước khi sửa}: mọi cải tiến lớn của công thức đều xuất phát từ một con số đo trên dữ liệu thật, như 57\% cặp chờ duyệt khác tên đệm. Thứ hai, \emph{giải thích được quan trọng ngang với chính xác}: ghi căn cứ cho từng luật buộc mỗi con số phải có lý do và giúp phát hiện luật không còn hợp lý. Thứ ba, \emph{gộp ít còn hơn gộp nhầm}: đo trên dữ liệu thật cho thấy 17\% cặp máy từng tự gộp có trường hai nguồn ghi khác nhau, nên máy chỉ tự gộp khi không có mâu thuẫn và luôn giữ dòng nguồn để tách lại được. Thứ tư, \emph{máy chỉ nên gợi ý}: với dữ liệu liên quan tới danh tính liệt sĩ, tách bạch gợi ý với xác minh và luôn có đường lùi khi sai quan trọng hơn tự động hóa tối đa.
+
+\section{Hướng phát triển}
+
+Để hoàn thiện, việc cần làm trước tiên là nhờ kiểm duyệt viên thật duyệt vài trăm cặp, nhất là mẫu các cặp nghi trùng đã bị luật D17 đóng vì khác nghĩa trang (để biết đó là cất bốc quy tập hay hai người cùng tên), để đo precision và ước lượng lại trọng số theo mô hình Fellegi--Sunter; xác minh nguồn gốc các danh sách mộ với cơ quan quản lý người có công; bổ sung các tên tỉnh lịch sử còn thiếu, luật coi khác xã là mâu thuẫn, token có thời hạn, thông báo đẩy; và triển khai thử trên máy chủ thật. Về hướng mới, hệ thống có thể đọc nốt khoảng 2.800 ảnh danh sách mộ đã thu thập nhưng tạm dừng đọc, mở rộng nguồn từ các tình nguyện viên khác kèm cơ chế ghi nhận đóng góp và xin phép; dùng học máy xếp hạng lại các cặp sát ngưỡng khi đã có đủ dữ liệu gán nhãn nhưng vẫn giữ công thức luật làm phần giải thích; kết nối với cổng thông tin liệt sĩ chính thức và dữ liệu giám định ADN để thân nhân đi từ gợi ý tới xác minh trên cùng một hệ thống; và xây dựng ứng dụng iOS, trang web dựa trên API sẵn có.
+
+\end{document}

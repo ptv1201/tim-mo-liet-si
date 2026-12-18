@@ -7,6 +7,7 @@ from .scoring import WEIGHTS, Profile, score
 FIELD_LABELS = {
     "name": "Họ tên", "birth_year": "Năm sinh", "death_year": "Năm hy sinh", "province": "Tỉnh",
     "district": "Huyện", "commune": "Xã", "unit": "Đơn vị", "parents": "Cha mẹ", "cemetery": "Nghĩa trang",
+    "place": "Nơi hy sinh / địa bàn đơn vị ↔ nghĩa trang",
 }
 
 
@@ -20,6 +21,9 @@ def side(item: MatchItem, with_private: bool = False) -> dict:
             "province": p.hometown_province, "district": p.hometown_district, "commune": p.hometown_commune,
             "unit": p.unit, "parents": " / ".join(x for x in (p.father_name, p.mother_name) if x),
             "cemetery": p.cemetery or p.known_burial,
+            "place": " | ".join(x for x in (f"Hy sinh: {p.death_place}" if p.death_place else "",
+                                            f"Nghĩa trang: {p.cemetery or p.known_burial}"
+                                            if (p.cemetery or p.known_burial) else "") if x),
         }
         prof = getattr(p.author, "profile", None)
         header = {
@@ -41,6 +45,8 @@ def side(item: MatchItem, with_private: bool = False) -> dict:
             "name": f"{r.full_name} {('(' + r.aliases + ')') if r.aliases else ''}".strip(),
             "birth_year": r.birth_year, "death_year": r.death_year, "province": r.hometown,
             "district": "", "commune": "", "unit": r.unit, "parents": "", "cemetery": r.cemetery,
+            "place": " | ".join(x for x in (f"Hy sinh: {r.death_place}" if r.death_place else "",
+                                            f"Nghĩa trang: {r.cemetery}" if r.cemetery else "") if x),
         }
         header = {
             "type": "record", "id": r.pk,
@@ -58,10 +64,13 @@ def side(item: MatchItem, with_private: bool = False) -> dict:
         if not raw.get(key) and val:
             raw[key] = f"{val} (trích từ văn bản)"
     norm = {
-        "name": ", ".join(item.all_names),
+        "name": ", ".join(item.all_names) + (f" ({item.accent_name})" if item.accent_name else ""),
         "province": ", ".join(province_name(p) for p in sorted(item.province_set)),
         "unit": ", ".join(item.units).upper(), "district": item.district, "commune": item.commune,
         "cemetery": item.cemetery, "parents": ", ".join(item.parents),
+        "place": " | ".join(x for x in (
+            ("hy sinh: " + ", ".join(item.death_area)) if item.death_area else "",
+            ("nghĩa trang: " + ", ".join(item.cemetery_area)) if item.cemetery_area else "") if x),
     }
     return {"raw": raw, "norm": norm, **header}
 
@@ -97,7 +106,8 @@ def pair_rules(pair: MatchPair) -> list[dict]:
     """
     ids = pair.score_breakdown.get("rules")
     if ids is None:
-        _, bd = score(Profile.from_item(pair.item_a), Profile.from_item(pair.item_b))
+        _, bd = score(Profile.from_item(pair.item_a), Profile.from_item(pair.item_b),
+                      use_place=not (pair.item_a.record_id and pair.item_b.record_id))
         ids = bd.get("rules", [])
     if pair.item_a.kind == pair.item_b.kind == MatchItem.Kind.RECORD:
         ids = [*ids, "M22"]

@@ -36,6 +36,8 @@ sealed interface PostDetailAction {
     /** Quản trị / kiểm duyệt xóa bài của người khác, kèm lý do gửi người đăng */
     data class ModDelete(val note: String) : PostDetailAction
     data class UploadImage(val bytes: ByteArray, val mime: String) : PostDetailAction
+    data class UploadFiles(val items: List<vn.timmolietsi.app.domain.model.PendingAttachment>) : PostDetailAction
+    data class RemoveFile(val id: Long) : PostDetailAction
 }
 
 sealed interface PostDetailEffect {
@@ -88,6 +90,18 @@ class PostDetailViewModel(
                 moderation?.deletePost(postId, action.note)
                 emit(PostDetailEffect.Toast("Đã xóa bài. Người đăng được báo lý do."))
                 emit(PostDetailEffect.Close)
+            }
+            is PostDetailAction.UploadFiles -> launch(toastError) {
+                emit(PostDetailEffect.Toast("Đang tải ${action.items.size} file…"))
+                val errors = uploadAttachments(posts, postId, action.items)
+                emit(PostDetailEffect.Toast(if (errors.isEmpty()) "Đã đính kèm. Danh sách Excel/CSV sẽ được đọc sau khi bài được duyệt."
+                else "Chưa tải được: ${errors.joinToString("; ")}"))
+                reload()
+            }
+            is PostDetailAction.RemoveFile -> launch(toastError) {
+                posts.removeFile(postId, action.id)
+                emit(PostDetailEffect.Toast("Đã gỡ file."))
+                reload()
             }
             is PostDetailAction.UploadImage -> {
                 if (action.bytes.size > 8_000_000) { emit(PostDetailEffect.Toast("Ảnh quá lớn (tối đa 8MB).")); return }

@@ -72,7 +72,9 @@ fun EditPostScreen(editId: Long?, back: () -> Unit, openQuick: () -> Unit = {}, 
     LaunchedEffect(editId) { vm.onAction(EditPostAction.Init(editId)) }
     CollectEffects(vm.effects) {
         if (it is EditPostEffect.Saved) {
-            toast(if (it.pendingReview) "Đã gửi. Bài sẽ hiển thị công khai sau khi người kiểm duyệt duyệt." else "Đã lưu.")
+            toast(if (it.uploadErrors.isNotEmpty()) "Đã lưu bài, nhưng chưa tải được: ${it.uploadErrors.joinToString("; ")}. " +
+                "Thêm lại ở màn hình chi tiết bài."
+            else if (it.pendingReview) "Đã gửi. Bài sẽ hiển thị công khai sau khi người kiểm duyệt duyệt." else "Đã lưu.")
             onSaved(it.id)
         }
     }
@@ -123,15 +125,22 @@ fun EditPostScreen(editId: Long?, back: () -> Unit, openQuick: () -> Unit = {}, 
             )
             OutlinedTextField(s.body, { vm.onAction(EditPostAction.Body(it)) }, Modifier.fillMaxWidth(), minLines = 4,
                 label = { Text("Thư từ, giấy báo tử (chép lại chữ), lời kể của đồng đội…") })
-            Input(Spec(FormField.CONTACT, "Liên hệ của bạn (chỉ người kiểm duyệt thấy, tùy chọn)"), s[FormField.CONTACT]) {
+            Input(Spec(FormField.CONTACT, "Liên hệ để kết nối (SĐT/Zalo) – không công khai; chỉ gửi người muốn liên hệ khi bạn bấm Đồng ý"), s[FormField.CONTACT]) {
                 vm.onAction(EditPostAction.Set(FormField.CONTACT, it))
             }
-            Text("Bài được người kiểm duyệt xem trước khi hiển thị công khai. Ảnh bia mộ/giấy tờ thêm ở màn hình chi tiết sau khi đăng.",
-                style = MaterialTheme.typography.bodySmall)
+            AttachmentsSection(s.attachments, onAdd = { vm.onAction(EditPostAction.AddAttachments(it)) },
+                onRemove = { vm.onAction(EditPostAction.RemoveAttachment(it)) }, onTooLarge = toast)
+            Text("Bài được người kiểm duyệt xem trước khi hiển thị công khai.", style = MaterialTheme.typography.bodySmall)
             CompletenessBar(s.completeness)
             ErrorText(s.error)
             Button(enabled = !s.saving && s.title.isNotBlank(), modifier = Modifier.fillMaxWidth(),
-                onClick = { vm.onAction(EditPostAction.Save) }) { Text(if (editId == null) "Gửi bài" else "Lưu và gửi duyệt lại") }
+                onClick = { vm.onAction(EditPostAction.Save) }) {
+                Text(when {
+                    s.saving && s.attachments.isNotEmpty() -> "Đang gửi bài và tải ${s.attachments.size} ảnh/file…"
+                    editId == null -> "Gửi bài"
+                    else -> "Lưu và gửi duyệt lại"
+                })
+            }
         }
     }
 }

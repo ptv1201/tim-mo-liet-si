@@ -1,0 +1,178 @@
+\documentclass[../DoAn.tex]{subfiles}
+\begin{document}
+
+Chương 1 đã nêu vấn đề phân tán thông tin trong việc tìm mộ liệt sĩ. Chương này khảo sát nhu cầu và các giải pháp hiện có (Mục~\ref{section:2.1}), tóm tắt chức năng bằng biểu đồ use case và quy trình nghiệp vụ (Mục~\ref{section:2.2}), đặc tả các use case quan trọng (Mục~\ref{section:2.3}) và nêu yêu cầu phi chức năng (Mục~\ref{section:2.4}).
+
+\section{Khảo sát hiện trạng}
+\label{section:2.1}
+
+Khảo sát được thực hiện từ ba nguồn: 500 bài đăng mới nhất của một nhóm mạng xã hội tìm mộ liệt sĩ, dữ liệu của các trang thông tin hiện có, và các buổi trao đổi với giảng viên hướng dẫn. Phân tích 500 bài đăng cho thấy chỉ 112 bài ghi rõ họ tên liệt sĩ trong phần chữ, phần còn lại đặt thông tin trong ảnh; thân nhân thường viết như kể chuyện và gọi liệt sĩ theo quan hệ họ hàng (``tìm mộ ông cháu là\ldots''); gần như mọi bài đều ghi số điện thoại công khai. Thân nhân cần tìm được manh mối từ vài thông tin còn nhớ và liên hệ được với người biết thông tin mà không bị lừa; cựu chiến binh, người quản lý nghĩa trang muốn đưa thông tin tới đúng gia đình mà không bị làm phiền; kiểm duyệt viên cần đủ căn cứ để quyết định một gợi ý có đáng báo cho gia đình hay không.
+
+Bảng~\ref{tab:so-sanh} so sánh bốn cách tìm thông tin hiện có. Chuyên trang của cơ quan nhà nước trên chinhsachquandoi.gov.vn~\cite{src-ccb} đăng gần 10.000 bản ghi do cựu chiến binh khai báo; trang tình nguyện nguoiduado.vn~\cite{src-nguoiduado} tổng hợp hơn 7.000 hồ sơ theo đơn vị và danh sách mộ của 536 nghĩa trang (khoảng 250.000 liệt sĩ); nhóm mạng xã hội tương tác nhanh nhưng không có cấu trúc; tra cứu trực tiếp cho thông tin chính thức nhưng tốn công.
+
+\begin{table}[H]
+\centering\small
+\caption{So sánh các giải pháp tìm thông tin mộ liệt sĩ hiện có}
+\label{tab:so-sanh}
+\begin{tabularx}{\textwidth}{@{}p{3cm}XXXX@{}}
+\toprule
+\textbf{Tiêu chí} & \textbf{chinhsach\-quandoi} & \textbf{nguoiduado} & \textbf{Nhóm mạng xã hội} & \textbf{Tra cứu trực tiếp} \\ \midrule
+Cách tìm & Ô tìm theo trường & Tìm tên trong đơn vị & Đọc từng bài & Hỏi trực tiếp \\
+Hiểu tên tỉnh cũ -- mới & Không & Không & Không & Tùy người \\
+So khớp tự động & Không & Không & Không & Không \\
+Kiểm duyệt nội dung & Có & Có & Hầu như không & Có \\
+Bảo vệ dữ liệu cá nhân & Hiện liên hệ người cung cấp & Không áp dụng & SĐT công khai & Có \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Không giải pháp nào nối được thông tin giữa các nguồn, trong khi mỗi nguồn chỉ có một phần: danh sách mộ có nghĩa trang ở 100\% bản ghi nhưng chỉ 16,9\% có quê, còn nguoiduado có quê ở 97,8\% và đơn vị ở 94,7\% nhưng không có nghĩa trang (Mục~\ref{section:5.1}). Từ đó hệ thống cần: gom và chuẩn hóa dữ liệu nhiều nguồn, tìm kiếm không dấu có hiểu tên tỉnh cũ, so khớp tự động có giải thích, đăng bài bằng văn bản tự do, kiểm duyệt nội dung và kết quả khớp, kết nối liên hệ qua người trung gian.
+
+\section{Tổng quan chức năng}
+\label{section:2.2}
+
+\subsection{Biểu đồ use case tổng quát}
+\label{subsection:2.2.1}
+
+Hình~\ref{fig:uc-tong-quat} là biểu đồ use case tổng quát. \emph{Khách} chỉ tìm kiếm và xem thông tin công khai. \emph{Người dùng} đã đăng ký, tự chọn vai trò người cung cấp (thân nhân, cựu chiến binh, nhân chứng, quản lý nghĩa trang, tình nguyện viên); vai trò này chỉ để người đọc biết thông tin đến từ ai, không cho thêm quyền. \emph{Kiểm duyệt viên} duyệt bài, xem xét cặp khớp, xử lý báo cáo, chuyển liên hệ. \emph{Quản trị viên} có thêm quyền quản lý người dùng, chạy so khớp và cập nhật dữ liệu nguồn. \emph{Dịch vụ AI} (DeepSeek) là tác nhân bên ngoài, được gọi có giới hạn để đọc ảnh và văn bản tự do. Các tác nhân có quan hệ kế thừa (mũi tên tam giác rỗng): người dùng làm được mọi việc của khách, kiểm duyệt viên là người dùng, quản trị viên là kiểm duyệt viên.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[scale=0.92,transform shape]
+  \node[uc] (u1) at (0,3.6) {Tìm kiếm thông tin mộ};
+  \node[uc] (u2) at (0,2.6) {Đăng bài, bình luận};
+  \node[uc] (u3) at (0,1.6) {Kết nối liên hệ};
+  \node[uc] (u4) at (0,0.6) {Quản lý tài khoản};
+  \node[uc] (u5) at (0,-0.5) {Kiểm duyệt};
+  \node[uc] (u6) at (0,-1.5) {Quản trị dữ liệu\\và so khớp};
+  \node[uc] (u7) at (0,-2.5) {Quản lý người dùng};
+  \node[hethong,fit=(u1)(u7)] {};
+  \pic at (-4.6,3.6) {actor}; \node[font=\footnotesize] at (-4.6,2.85) {Khách};
+  \pic at (-4.6,1.6) {actor}; \node[font=\footnotesize] at (-4.6,0.85) {Người dùng};
+  \pic at (-4.6,-1.0) {actor}; \node[font=\footnotesize,align=center] at (-4.6,-1.85) {Kiểm duyệt\\viên};
+  \pic at (4.6,-1.5) {actor}; \node[font=\footnotesize,align=center] at (4.6,-2.35) {Quản trị\\viên};
+  \pic at (4.6,2.6) {actor}; \node[font=\footnotesize,align=center] at (4.6,1.75) {Dịch vụ AI};
+  \draw (-4.25,3.7) -- (u1.west);
+  \draw (-4.25,1.7) -- (u1.west); \draw (-4.25,1.7) -- (u2.west); \draw (-4.25,1.7) -- (u3.west); \draw (-4.25,1.7) -- (u4.west);
+  \draw (-4.25,-0.9) -- (u5.west); \draw (-4.25,-0.9) -- (u3.west);
+  \draw (4.25,-1.4) -- (u6.east); \draw (4.25,-1.4) -- (u7.east); \draw (4.25,-1.4) -- (u5.east);
+  \draw (4.25,2.7) -- (u2.east); \draw (4.25,2.7) -- (u6.east);
+  \draw[-{Triangle[open]}] (-4.6,2.55) -- (-4.6,2.3);
+  \draw[-{Triangle[open]}] (-4.6,0.55) -- (-4.6,-0.3);
+\end{tikzpicture}
+\caption{Biểu đồ use case tổng quát}
+\label{fig:uc-tong-quat}
+\end{figure}
+
+\subsection{Biểu đồ use case phân rã ``Kết nối liên hệ'' và ``Kiểm duyệt''}
+\label{subsection:2.2.2}
+
+Hình~\ref{fig:uc-phan-ra} phân rã hai use case có nghiệp vụ phức tạp nhất. Với \emph{Kết nối liên hệ}, người tìm gửi yêu cầu kèm lời nhắn tới bài cung cấp thông tin do người dùng đăng; người đăng đồng ý hoặc từ chối; nếu đồng ý, kiểm duyệt viên chuyển liên hệ cho hai bên. Với cặp khớp do máy gợi ý, sau khi được báo, mỗi bên tự bấm ``Đồng ý kết nối''. Dữ liệu sưu tầm (bản ghi do quản trị viên nhập, bài lấy từ mạng xã hội) không có người đăng trong hệ thống nên chỉ có đường dẫn tới bài gốc và các bước tiếp theo (luật D11). Với \emph{Kiểm duyệt}, use case \emph{Xem xét cặp khớp} bao gồm duyệt và gửi thông báo, xác minh khớp kèm căn cứ, đánh dấu không khớp và ghi nhận đã chuyển liên hệ. Use case \emph{Quản trị dữ liệu và so khớp} gồm chạy quét so khớp nhanh hoặc kỹ, cập nhật dữ liệu từ trang nguồn và nhập file Excel có xem trước.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[scale=0.85,transform shape]
+  % Kết nối liên hệ
+  \node[uc] (a) at (0,2.2) {Gửi yêu cầu liên hệ};
+  \node[uc] (b) at (0,1.1) {Phản hồi yêu cầu};
+  \node[uc] (c) at (0,0) {Đồng ý kết nối\\theo cặp khớp};
+  \node[uc] (d) at (0,-1.1) {Chuyển liên hệ};
+  \node[hethong,fit=(a)(d),label={[font=\footnotesize\bfseries]above:Kết nối liên hệ}] {};
+  \pic at (-3.4,1.2) {actor}; \node[font=\footnotesize] at (-3.4,0.45) {Người dùng};
+  \pic at (-3.4,-1.2) {actor}; \node[font=\footnotesize,align=center] at (-3.4,-2.05) {Kiểm duyệt\\viên};
+  \draw (-3.05,1.3) -- (a.west); \draw (-3.05,1.3) -- (b.west); \draw (-3.05,1.3) -- (c.west); \draw (-3.05,-1.1) -- (d.west);
+  % Kiểm duyệt
+  \node[uc] (k1) at (7,2.2) {Duyệt / trả về bài};
+  \node[uc] (k2) at (7,1.1) {Xử lý báo cáo};
+  \node[uc] (k3) at (7,0) {Xem xét cặp khớp};
+  \node[uc,font=\scriptsize,minimum width=2.6cm] (k4) at (5.6,-1.3) {Duyệt, gửi báo};
+  \node[uc,font=\scriptsize,minimum width=2.6cm] (k5) at (8.4,-1.3) {Xác minh /\\không khớp};
+  \draw[phuthuoc] (k4) -- node[left,font=\tiny]{$\ll$include$\gg$} (k3); \draw[phuthuoc] (k5) -- (k3);
+  \node[hethong,fit=(k1)(k4)(k5),label={[font=\footnotesize\bfseries]above:Kiểm duyệt}] {};
+  \pic at (10.8,1.1) {actor}; \node[font=\footnotesize,align=center] at (10.8,0.25) {Kiểm duyệt\\viên};
+  \draw (10.45,1.2) -- (k1.east); \draw (10.45,1.2) -- (k2.east); \draw (10.45,1.2) -- (k3.east);
+\end{tikzpicture}
+\caption{Biểu đồ use case phân rã ``Kết nối liên hệ'' và ``Kiểm duyệt''}
+\label{fig:uc-phan-ra}
+\end{figure}
+
+\subsection{Quy trình nghiệp vụ}
+\label{subsection:2.2.3}
+
+Quy trình quan trọng nhất là \emph{từ bài tìm mộ đến kết nối}, minh họa ở Hình~\ref{fig:qt-chinh}. Quy trình có ba điểm kiểm soát bằng con người. Thứ nhất, không bài nào được công khai hay đưa vào so khớp trước khi được duyệt; bài đã duyệt mà bị sửa phải duyệt lại. Thứ hai, máy chỉ đưa cặp có điểm từ 60 vào hàng chờ, kiểm duyệt viên quyết định có báo cho các bên hay không. Thứ ba, duyệt và gửi thông báo mới chỉ là gợi ý; chỉ khi đối chiếu được với nguồn chính thức hoặc gia đình xác nhận qua giấy tờ, kiểm duyệt viên mới ``Xác minh khớp'' để gộp hai bên vào một hồ sơ liệt sĩ; nếu phát hiện sai, ``Không khớp'' tách hồ sơ và báo lại cho các bên.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=0.32cm,scale=0.9,transform shape]
+  \node[bat] (s) {};
+  \node[hd,below=of s] (a1) {Thân nhân đăng bài (mẫu hoặc một ô)};
+  \node[qd,below=of a1] (q1) {Duyệt?};
+  \node[hd,right=1cm of q1] (a3) {Trả về kèm lý do};
+  \node[hd,below=of q1] (a4) {Công khai, vào kho so khớp};
+  \node[hd,below=of a4] (a5) {Quét: chấm điểm; cặp $\ge$ 60 vào hàng chờ};
+  \node[qd,below=of a5] (q2) {Đáng báo?};
+  \node[hd,right=1cm of q2] (a6) {Từ chối kèm lý do};
+  \node[hd,below=of q2] (a7) {Gửi thông báo ``gợi ý''; các bên đồng ý; chuyển liên hệ};
+  \node[qd,below=of a7] (q3) {Đối chiếu?};
+  \node[hd,left=1cm of q3] (a9) {Xác minh, gộp hồ sơ};
+  \node[hd,right=1cm of q3] (a10) {Không khớp: tách, báo lại};
+  \node[ket,below=0.9cm of q3] (e) {};
+  \draw[->] (s)--(a1); \draw[->] (a1)--(q1);
+  \draw[->] (q1)--node[above,font=\scriptsize]{không}(a3); \draw[->] (a3) |- (a1);
+  \draw[->] (q1)--node[right,font=\scriptsize]{có}(a4); \draw[->] (a4)--(a5); \draw[->] (a5)--(q2);
+  \draw[->] (q2)--node[above,font=\scriptsize]{không}(a6); \draw[->] (q2)--node[right,font=\scriptsize]{có}(a7);
+  \draw[->] (a7)--(q3);
+  \draw[->] (q3)--node[above,font=\scriptsize]{khớp}(a9); \draw[->] (q3)--node[above,font=\scriptsize]{sai}(a10);
+  \draw[->] (a9) |- (e); \draw[->] (a10) |- (e); \draw[->] (a6) |- (e);
+\end{tikzpicture}
+\caption{Biểu đồ hoạt động quy trình từ bài tìm mộ đến kết nối}
+\label{fig:qt-chinh}
+\end{figure}
+
+Quy trình thứ hai là \emph{cập nhật dữ liệu nguồn}: quản trị viên bấm nút cập nhật một nguồn, máy chủ chạy crawler ở nền rồi nhập tăng dần (dòng giống hệt bị bỏ qua), sau đó chạy quét nhanh để các bài đăng đang mở tự tìm tới bản ghi mới (Mục~\ref{section:5.1}).
+
+\section{Đặc tả chức năng}
+\label{section:2.3}
+
+Mục này đặc tả bốn use case quan trọng nhất: đăng nhanh bài tìm mộ (Bảng~\ref{tab:uc-dang-nhanh}), gửi yêu cầu liên hệ (Bảng~\ref{tab:uc-lien-he}), xem xét cặp khớp (Bảng~\ref{tab:uc-cap-khop}) và nhập file Excel/CSV (Bảng~\ref{tab:uc-nhap-excel}).
+
+\begin{dactauc}{Đăng nhanh bài tìm mộ}{\label{tab:uc-dang-nhanh}}
+Tác nhân & Người dùng \\
+Tiền điều kiện & Đã đăng nhập. \\
+Luồng chính & (1) Người dùng chọn ``+ Đăng bài'' và viết một đoạn văn. (2) Bấm ``Xem máy đọc được gì''. (3) Hệ thống đoán loại bài, trích họ tên, năm sinh, năm hy sinh, xã -- huyện -- tỉnh, đơn vị, nghĩa trang, hiển thị cả thông tin còn thiếu. (4) Người dùng sửa nếu cần, thêm ảnh, file, bấm ``Gửi bài''. (5) Hệ thống lưu bài ở trạng thái chờ duyệt, giữ nguyên văn đoạn viết, báo kiểm duyệt viên. \\
+Luồng phát sinh & (3a) Đoạn văn quá ngắn: yêu cầu viết thêm. (3b) Có số điện thoại: cảnh báo nên ghi vào ô liên hệ riêng tư. (5a) File đính kèm lỗi: bài vẫn được lưu, báo file lỗi. \\
+Hậu điều kiện & Bài chờ duyệt, chưa công khai, chưa tham gia so khớp. \\
+\end{dactauc}
+
+\begin{dactauc}{Gửi yêu cầu liên hệ}{\label{tab:uc-lien-he}}
+Tác nhân & Người tìm, người đăng, kiểm duyệt viên \\
+Tiền điều kiện & Bài đã duyệt, đang hiển thị, do người dùng có tài khoản đăng, không phải bài của người tìm. \\
+Luồng chính & (1) Người tìm bấm ``Liên hệ người cung cấp'', viết lời nhắn, ghi liên hệ riêng (tùy chọn). (2) Hệ thống kiểm tra giới hạn, tạo yêu cầu chờ người đăng. (3) Người đăng đồng ý. (4) Kiểm duyệt viên thấy liên hệ hai bên, bấm ``Đã chuyển liên hệ''. (5) Mỗi bên nhận thông báo kèm liên hệ của bên kia. \\
+Luồng phát sinh & (2a) Quá 5 yêu cầu trong ngày, trùng yêu cầu đang mở, lời nhắn trống: từ chối kèm lý do. (2b) Dữ liệu sưu tầm: không tạo yêu cầu, hướng tới bài gốc (D11). (3a) Người đăng từ chối: yêu cầu kết thúc. \\
+Hậu điều kiện & Liên hệ chỉ được chia sẻ sau khi người đăng đồng ý và kiểm duyệt viên chuyển; mọi bước ghi nhật ký. \\
+\end{dactauc}
+
+\begin{dactauc}{Xem xét cặp khớp}{\label{tab:uc-cap-khop}}
+Tác nhân & Kiểm duyệt viên \\
+Tiền điều kiện & Cặp chờ duyệt (điểm $\ge$ 60, hoặc $\ge$ 50 khi quét kỹ). \\
+Luồng chính & (1) Mở cặp. (2) Hệ thống đặt hai bên cạnh nhau, tô màu độ giống từng trường, liệt kê các luật đã quyết định điểm kèm căn cứ. (3) Bấm ``Duyệt \& gửi thông báo''; các bên nhận thông báo kèm câu ``GỢI Ý, CHƯA XÁC MINH''. (4) Khi đối chiếu được, bấm ``Xác minh khớp'', ghi căn cứ. (5) Hệ thống gộp hai bên vào một hồ sơ liệt sĩ. \\
+Luồng phát sinh & (3a) Hai bản ghi nguồn trùng nhau: ``Xác nhận trùng \& gộp'' gộp ngay. (3b) Từ chối: bắt buộc lý do. (4a) Phát hiện không khớp sau khi đã báo hoặc đã gộp: ``Không khớp'', ghi lý do; hệ thống tách hồ sơ và báo lại. \\
+Hậu điều kiện & Quyết định được ghi nhật ký; mỗi cặp chỉ gửi thông báo một lần. \\
+\end{dactauc}
+
+\begin{dactauc}{Nhập file Excel/CSV}{\label{tab:uc-nhap-excel}}
+Tác nhân & Quản trị viên \\
+Tiền điều kiện & Không có tác vụ dữ liệu khác đang chạy; file $\le$ 50 MB. \\
+Luồng chính & (1) Chọn file, đặt tên nguồn. (2) Hệ thống dò dòng tiêu đề, nhận tên cột, trả về bản xem trước: cột nhận ra, số dòng hợp lệ, dòng bỏ qua theo lý do, cảnh báo kèm số dòng. (3) Bấm Nhập. (4) Hệ thống nhập ở nền theo mã băm từng dòng, gắn nhãn nguồn cộng đồng, chưa xác minh. \\
+Luồng phát sinh & (2a) File \code{.xls} cũ hoặc thiếu cột họ tên: báo lỗi rõ ràng. (4a) Bấm Dừng: phần đã nhập được giữ, nhập lại không nhân đôi. \\
+Hậu điều kiện & Bản ghi mới có phiếu so khớp; bài đăng đang mở được đánh dấu quét lại. \\
+\end{dactauc}
+
+\section{Yêu cầu phi chức năng}
+\label{section:2.4}
+
+Về \emph{bảo mật}, hệ thống phải tuân thủ Nghị định 13/2023/NĐ-CP~\cite{nd13_2023} và Luật Bảo vệ dữ liệu cá nhân~\cite{luat91_2025}: có sự đồng ý khi đăng ký, người dùng tự xóa được tài khoản cùng dữ liệu, thông tin liên hệ không bao giờ có trong API công khai, kết nối qua HTTPS, đăng nhập giới hạn tần suất, phòng tránh các rủi ro trong OWASP Top 10~\cite{owasp-top10}, che dữ liệu cá nhân trước khi gửi cho dịch vụ AI. Về \emph{hiệu năng}, tìm kiếm trên khoảng 650 nghìn bản ghi trả kết quả trong khoảng một giây, so khớp một bài mới dưới một giây nhờ bước tìm ứng viên, các tác vụ nặng chạy ở nền có tiến độ và nút dừng. Về \emph{độ tin cậy}, nhập lại một file không nhân đôi dữ liệu, tác vụ gián đoạn tiếp tục được, lỗi của dịch vụ AI không làm hỏng hệ thống. Về \emph{tính dễ dùng}, chữ đủ lớn, nút chính cao tối thiểu 56dp, đăng bài được bằng một đoạn văn, tìm kiếm không cần gõ dấu. Về \emph{tính giải thích được}, mọi con số trong công thức so khớp có nguyên nhân và căn cứ trong một danh mục luật duy nhất, hiển thị cho kiểm duyệt viên.
+
+Chương này đã xác định năm tác nhân, các nhóm use case, quy trình nghiệp vụ chính với ba điểm kiểm soát bằng con người, bốn use case quan trọng nhất và các yêu cầu phi chức năng. Chương tiếp theo trình bày nền tảng lý thuyết và công nghệ để đáp ứng các yêu cầu này.
+
+\end{document}

@@ -188,6 +188,184 @@ class QuickPostTests(TestCase):
             self.assertEqual(f["martyr_name"], name, text)
 
 
+class PhraseSearchTests(TestCase):
+    def test_words_must_be_adjacent(self):
+        u = mk("timkiem")
+        ok = Post.objects.create(author=u, kind="seeking", title="Tìm mộ liệt sĩ Lê Văn Tám", martyr_name="Lê Văn Tám",
+                                 review_status=ReviewStatus.APPROVED)
+        Post.objects.create(author=u, kind="providing", title="Danh sách", cemetery="NTLS",
+                            body="Lê Thị Hoa quê Thái Bình\nNguyễn Văn Bình hy sinh\nĐặng Thanh Tâm",
+                            review_status=ReviewStatus.APPROVED)  # có "lê", "văn", "tâm" rải rác
+        r = APIClient().get("/api/search/", {"q": "Lê Văn Tám", "source": "community"}).json()
+        self.assertEqual([x["post"]["id"] for x in r["results"] if x["type"] == "post"], [ok.pk])
+        r = APIClient().get("/api/search/", {"q": "le van tam, thai binh", "source": "community"}).json()
+        self.assertEqual(r["count_posts"], 0)  # mỗi cụm phải khớp, cụm "thai binh" chỉ có ở bài kia
+
+
+class PostFileTests(TestCase):
+    """Luật D13: file danh sách đính kèm / chia sẻ trong bài."""
+
+    def setUp(self):
+        import tempfile
+        self.media = override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+        self.media.enable()
+        self.addCleanup(self.media.disable)
+        self.author = mk("dangfile")
+
+    @staticmethod
+    def workbook():
+        import openpyxl
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "03 Trung đoàn 670"
+        ws.append(["STT", "Họ và tên", "Năm sinh", "Quê quán", "Ngày hy sinh"])
+        ws.append([1, "Nguyễn Văn Thụ", 1951, "An Bình, Hòa Bình", "15/12/1971"])
+        ws.append([2, "Hoàng Văn Sỹ", 1944, "Thiệu Hóa, Thanh Hóa", "13/07/1971"])
+        ws.append([3, "Hoàng Văn Sỹ", 1944, "Thiệu Hóa, Thanh Hóa", "13/07/1971"])  # lặp trong file
+        ws2 = wb.create_sheet("12 NTLS Khe Sanh (620 mộ)")
+        ws2.append(["STT", "Họ và tên", "Năm sinh", "Năm hy sinh"])
+        ws2.append([1, "Bùi Sỹ Căn", 1945, 1975])
+        ws2.append([2, "Lê Văn Đã Có", 1950, 1972])  # đã có ở nguồn khác
+        ws2.append([3, "Trần Văn Ảnh", 1948, 1970])  # trùng người đọc từ ảnh của chính bài
+        ws2.append([4, "Nguyễn Văn Thụ", 1951, 1971])  # cùng người ở sheet 1: lấy thêm nghĩa trang, không nạp lại
+        buf = io.BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
+
+    def test_links_found(self):
+        from matching.attachments import find_links
+        links = find_links("xem tại https://docs.google.com/spreadsheets/d/1lv9sxudCF7OGjJQKO38S2pkxTl86k_RV/edit?usp="
+                           "sharing và https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWx/view, "
+                           "https://vd.vn/ds.xlsx")
+        self.assertEqual([d for _, d in links], [
+            "https://docs.google.com/spreadsheets/d/1lv9sxudCF7OGjJQKO38S2pkxTl86k_RV/export?format=xlsx",
+            "https://drive.google.com/uc?export=download&id=1AbCdEfGhIjKlMnOpQrStUvWx", "https://vd.vn/ds.xlsx"])
+
+    def test_shared_link_imported_all_sheets_without_duplicates(self):
+        from unittest import mock
+        from community.models import PostFile
+        from matching import attachments
+        from matching.image_reader import LIST_SOURCE
+        post = Post.objects.create(author=self.author, kind="providing", title="Danh sách", cemetery="NTLS",
+                                   review_status=ReviewStatus.APPROVED,
+                                   body="Link: https://docs.google.com/spreadsheets/d/1lv9sxudCF7OGjJQKO38S2pkxTl86k_RV/edit")
+        old = MartyrRecord.objects.create(full_name="Lê Văn Đã Có", birth_year=1950, death_year=1972, source="600k",
+                                          source_ref="x1")
+        pipeline.sync_records()
+        img = MartyrRecord.objects.create(full_name="Trần Văn Ảnh", death_year=1970, source=LIST_SOURCE,
+                                          source_ref=f"p{post.pk}-i1-1", raw={"post_id": post.pk})
+        with mock.patch.object(attachments, "_download", return_value=(self.workbook(), "ds.xlsx")) as dl:
+            st = attachments.run()
+            self.assertEqual(dl.call_count, 1)
+            attachments.run()  # chạy lại: không tải lại, không nhân đôi
+            self.assertEqual(dl.call_count, 1)
+        pf = PostFile.objects.get(post=post)
+        self.assertEqual(pf.status, PostFile.Status.IMPORTED)
+        self.assertTrue(pf.file.name.startswith("post_files/"))
+        recs = MartyrRecord.objects.filter(source=attachments.ATTACH_SOURCE)
+        self.assertEqual(sorted(r.full_name for r in recs),
+                         ["Bùi Sỹ Căn", "Hoàng Văn Sỹ", "Nguyễn Văn Thụ", "Trần Văn Ảnh"])
+        self.assertEqual(recs.get(full_name="Nguyễn Văn Thụ").unit, "Trung đoàn 670")  # gợi ý từ tên sheet
+        self.assertEqual(recs.get(full_name="Bùi Sỹ Căn").cemetery, "NTLS Khe Sanh")
+        self.assertEqual(recs.get(full_name="Nguyễn Văn Thụ").cemetery, "NTLS Khe Sanh")  # bổ sung từ dòng lặp
+        self.assertFalse(MartyrRecord.objects.filter(pk=img.pk).exists())  # ảnh bị file thay thế
+        self.assertTrue(MartyrRecord.objects.filter(pk=old.pk).exists())
+        self.assertEqual(pf.skipped_duplicates, 3)  # 1 đã có ở nguồn khác + 2 lặp trong file
+        self.assertEqual(st["files"], 1)
+
+    def test_owner_uploads_file_with_post(self):
+        c = client_for(self.author)
+        post = Post.objects.create(author=self.author, kind="providing", title="Ds", cemetery="NTLS",
+                                   review_status=ReviewStatus.PENDING)
+        wb = self.workbook()
+        r = c.post(f"/api/posts/{post.pk}/files/", {"file": SimpleUploadedFile("ds.xlsx", wb)}, format="multipart")
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(r.json()["status"], "pending")
+        self.assertEqual(c.post(f"/api/posts/{post.pk}/files/", {"file": SimpleUploadedFile("ds2.xlsx", wb)},
+                                format="multipart").status_code, 400)  # trùng nội dung file
+        self.assertEqual(c.post(f"/api/posts/{post.pk}/files/", {"file": SimpleUploadedFile("a.exe", b"MZ")},
+                                format="multipart").status_code, 400)
+        self.assertEqual(client_for(mk("khac")).post(f"/api/posts/{post.pk}/files/",
+                         {"file": SimpleUploadedFile("b.csv", b"a")}, format="multipart").status_code, 404)  # bài chưa duyệt: người khác không thấy
+        from matching import attachments
+        self.assertEqual(attachments.run()["files"], 0)  # bài chưa duyệt: chưa nạp
+        post.review_status = ReviewStatus.APPROVED
+        post.save()
+        self.assertEqual(attachments.run()["files"], 1)
+        files = c.get(f"/api/posts/{post.pk}/").json()["files"]
+        self.assertEqual(files[0]["status"], "imported")
+        r = c.post(f"/api/posts/{post.pk}/files/remove/", {"file_id": files[0]["id"]}, format="json")
+        self.assertEqual(r.status_code, 204)
+        self.assertFalse(MartyrRecord.objects.filter(source__startswith="Đóng góp cộng đồng – file").exists())
+
+
+class BlurryAndAutoMergeTests(TestCase):
+    def test_guessed_text_is_dropped(self):
+        from matching.image_reader import _clean_person
+        p = _clean_person({"name": "Lê Văn Sơn", "death_year": 1972, "unit": "C7, D3, E2, F...",
+                           "hometown": "xã Thạch..., huyện..., Hà Nam", "father_name": "Lê Văn ...",
+                           "cemetery": "NTLS Trường Sơn", "grave_location": "Ngõ [đã ẩn], K21"})
+        self.assertEqual((p["unit"], p["hometown"], p["father_name"]), ("", "", ""))  # chỗ mờ: bỏ, không đoán
+        self.assertEqual((p["death_year"], p["cemetery"]), (1972, "NTLS Trường Sơn"))
+        self.assertEqual(p["grave_location"], "Ngõ [đã ẩn], K21")  # "[đã ẩn]" là che địa chỉ, không phải chữ đoán
+        self.assertIsNone(_clean_person({"name": "Nguyễn ...", "death_year": 1970}))  # tên không đọc trọn
+
+    def test_auto_merge_rules(self):
+        from matching.services import auto_merge_duplicates
+        from matching.models import Case
+        fbu = mk("fb-sys2")
+        mk_item = pipeline.upsert_item_for_post
+        def post(**kw):
+            p = Post.objects.create(author=fbu, kind="seeking", review_status=ReviewStatus.APPROVED, **kw)
+            mk_item(p)
+            return p.match_item
+        def rec(src, ref, name="Trần Văn Một"):
+            r = MartyrRecord.objects.create(full_name=name, birth_year=1950, death_year=1972, hometown="Nam Định",
+                                            source=src, source_ref=ref)
+            return MatchItem.objects.create(kind="record", record=r, norm_name=name.lower())
+        fb1 = post(title="Tìm bác A", body="Tìm mộ bác Trần Văn Hai hy sinh 1972", martyr_name="Trần Văn Hai",
+                   external_source="Nhóm FB")
+        fb2 = post(title="Tìm bác A", body="Tìm mộ bác Trần Văn Hai hy sinh 1972", martyr_name="Trần Văn Hai",
+                   external_source="Nhóm FB")
+        r1, r2, r3 = rec("Nguồn A", "1"), rec("Nguồn A", "2"), rec("Nguồn B", "3")
+        nameless1, nameless2 = rec("Nguồn A", "4", "02 đ/c không nhớ tên"), rec("Nguồn A", "5", "02 đ/c không nhớ tên")
+        ver = __import__("django.conf").conf.settings.MATCHING["SCORER_VERSION"]
+        mk_pair = lambda a, b: MatchPair.objects.create(item_a=a, item_b=b, score=100, status="pending",
+                                                        scorer_version=ver)
+        same_src, fb_pair, diff_src, nameless = mk_pair(r1, r2), mk_pair(fb1, fb2), mk_pair(r1, r3), \
+            mk_pair(nameless1, nameless2)
+        r4 = rec("Nguồn C", "6")
+        r4.record.death_year = None
+        r4.record.save()
+        no_year = mk_pair(r3, r4)
+        done = auto_merge_duplicates()
+        self.assertEqual(sum(done.values()), 3)
+        # khác nguồn, cùng năm hy sinh: gộp; khác nguồn thiếu năm hy sinh / không rõ tên: vẫn chờ
+        for p, st in ((same_src, "approved"), (fb_pair, "approved"), (diff_src, "approved"), (nameless, "pending"),
+                      (no_year, "pending")):
+            p.refresh_from_db()
+            self.assertEqual(p.status, st)
+        self.assertIn("Tự gộp", fb_pair.review_note)
+        self.assertTrue(Case.objects.exists())
+
+    def test_same_source_duplicate_merged_as_soon_as_scored(self):
+        """M27: cặp 100 điểm cùng nguồn gộp ngay trong lúc chấm, không nằm chờ trong hàng duyệt."""
+        def rec(src, ref):
+            r = MartyrRecord.objects.create(full_name="Phạm Văn Bảy", birth_year=1948, death_year=1971,
+                                            hometown="xã Hải Hậu, huyện Hải Hậu, Nam Định", source=src, source_ref=ref)
+            return pipeline.upsert_item_for_record(r)
+        a, b = rec("Nguồn file", "x1"), rec("Nguồn file", "x2")
+        other = rec("Nguồn khác", "y1")
+        stats = pipeline.process_dirty()
+        pair = MatchPair.objects.get(item_a=a, item_b=b)
+        self.assertEqual(pair.status, "approved")
+        self.assertIn("cùng nguồn", pair.review_note)
+        self.assertGreaterEqual(stats["auto_merged"], 1)
+        # khác nguồn, cùng họ tên/quê/năm hy sinh: cũng gộp ngay
+        self.assertTrue(MatchPair.objects.filter(item_b=other, status="approved").exists()
+                        or MatchPair.objects.filter(item_a=other, status="approved").exists())
+
+
 class NotificationDeleteTests(TestCase):
     def test_delete_one_and_clear_read(self):
         u, other = mk("nd1"), mk("nd2")
@@ -448,7 +626,12 @@ class DataJobTests(TestCase):
     """Nút cập nhật dữ liệu nguồn của admin: cào lại nguồn / nhập file Excel, chạy như tác vụ nền."""
 
     def setUp(self):
+        import tempfile
         from django.contrib.auth.models import Group
+        # File tải lên trong test ghi vào thư mục tạm, không đọng lại trong media/imports thật
+        self.media = override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+        self.media.enable()
+        self.addCleanup(self.media.disable)
         self.admin = mk("qt-data")
         self.admin.groups.add(Group.objects.get_or_create(name=ADMIN_GROUP)[0])
         self.c = client_for(self.admin)
@@ -632,3 +815,340 @@ class ImageReadingTests(TestCase):
         r = data["image_readings"][0]
         self.assertEqual(r["persons"][0]["name"], "Lê Văn Tám")
         self.assertNotIn("0912345678", r["text"])  # đã che số điện thoại
+
+
+class AccentAndPlaceTests(TestCase):
+    """score-v9: tên khác dấu không được 100 (M28); khoảng cách nơi hy sinh ↔ nghĩa trang (M29)."""
+
+    def rec(self, name, src, ref, **kw):
+        kw.setdefault("hometown", "xã Hải Hậu, huyện Hải Hậu, Nam Định")
+        r = MartyrRecord.objects.create(full_name=name, birth_year=1948, death_year=1971, source=src, source_ref=ref,
+                                        **kw)
+        return pipeline.upsert_item_for_record(r)
+
+    def test_accent_difference_never_100(self):
+        from matching.scoring import Profile
+        same = score(Profile.from_item(self.rec("Nguyễn Trí Thức", "A", "1")),
+                     Profile.from_item(self.rec("Nguyễn Trí Thức", "B", "2")))[0]
+        mid = score(Profile.from_item(self.rec("Nguyễn Trí Thức", "A", "3")),
+                    Profile.from_item(self.rec("Nguyễn Tri Thức", "B", "4")))
+        given = score(Profile.from_item(self.rec("Lê Văn Tám", "A", "5")),
+                      Profile.from_item(self.rec("Lê Văn Tâm", "B", "6")))[0]
+        tone_style = score(Profile.from_item(self.rec("Lê Thị Thủy", "A", "7")),
+                           Profile.from_item(self.rec("Lê Thị Thuỷ", "B", "8")))[0]
+        self.assertEqual(same, 100)
+        self.assertLess(mid[0], 100)
+        self.assertIn("M28", mid[1]["rules"])
+        self.assertLess(given, mid[0])          # khác dấu ở tên chính phạt nặng hơn ở tên đệm
+        self.assertEqual(tone_style, 100)       # Thủy/Thuỷ: chỉ khác kiểu đặt dấu
+
+    def test_accent_pair_still_queued_but_not_merged(self):
+        a, b = self.rec("Nguyễn Trí Thức", "Nguồn A", "x1"), self.rec("Nguyễn Tri Thức", "Nguồn B", "x2")
+        pipeline.process_dirty()
+        pair = MatchPair.objects.get(item_a=a, item_b=b)
+        self.assertEqual(pair.status, "pending")  # vẫn lên hàng chờ nghi trùng cho người xem
+        self.assertLess(pair.score, 100)
+
+    def test_place_distance(self):
+        from matching.scoring import Profile, _place_sim
+        near = Profile(death_area={"quang tri"})
+        self.assertEqual(_place_sim(near, Profile(cemetery_area={"quang tri"})), 1.0)
+        self.assertLess(_place_sim(near, Profile(cemetery_area={"ca mau"})), 0.3)
+        # nghĩa trang ở quê quán (đã đưa hài cốt về quê): không dùng để so
+        self.assertIsNone(_place_sim(near, Profile(cemetery_area={"nam dinh"}, old_provinces={"nam dinh"})))
+        # đơn vị gắn địa bàn: quân khu 4 -> Huế gần
+        self.assertGreaterEqual(_place_sim(Profile(units={"qk4"}), Profile(cemetery_area={"hue"})), 0.85)
+        # nghĩa trang nổi tiếng không ghi tên tỉnh
+        item = self.rec("Trần Văn Chín", "A", "p1", cemetery="NTLS Quốc gia Trường Sơn", death_place="Quảng Trị")
+        self.assertEqual(item.cemetery_area, ["quang tri"])
+        self.assertEqual(item.death_area, ["quang tri"])
+
+    def test_place_moves_score(self):
+        from matching.scoring import Profile
+        base = dict(names=["tran van chin"], death_year=1971, provinces={"ninh-binh"}, old_provinces={"nam dinh"})
+        seek = Profile(death_area={"quang tri"}, **base)
+        near = score(seek, Profile(cemetery_area={"quang tri"}, **base))
+        far = score(seek, Profile(cemetery_area={"ca mau"}, **base))
+        self.assertGreater(near[0], far[0])
+        self.assertIn("M29", near[1]["rules"])
+
+    def test_undo_auto_merge_when_rescored(self):
+        from matching.models import Case
+        a, b = self.rec("Nguyễn Trí Thức", "Nguồn A", "u1"), self.rec("Nguyễn Tri Thức", "Nguồn B", "u2")
+        pair = MatchPair.objects.create(item_a=a, item_b=b, score=100, status="pending", scorer_version="score-v8")
+        # cặp cũ (chấm trước luật M28) đã bị tự gộp
+        from matching.services import approve
+        approve(pair, None, "Tự gộp (100 điểm, hai danh sách mộ khác nguồn ghi cùng một người)")
+        self.assertTrue(Case.objects.exists())
+        call_command("rescore_pairs", stdout=io.StringIO())
+        pair.refresh_from_db()
+        a.refresh_from_db()
+        b.refresh_from_db()
+        self.assertEqual(pair.status, "pending")
+        self.assertIn("Tách lại", pair.review_note)
+        self.assertIsNone(a.case_id)
+        self.assertIsNone(b.case_id)
+        self.assertFalse(Case.objects.exists())
+
+    def test_place_not_used_for_duplicate_records(self):
+        a = self.rec("Lê Văn Nhung", "Nguồn A", "d1", death_place="Quảng Trị", cemetery="NTLS Vĩnh Linh, Quảng Trị")
+        b = self.rec("Lê Văn Nhung", "Nguồn B", "d2", death_place="Quảng Bình", cemetery="NTLS Vĩnh Linh, Quảng Trị")
+        pipeline.process_dirty()
+        pair = MatchPair.objects.get(item_a=a, item_b=b)
+        self.assertNotIn("M29", pair.score_breakdown.get("rules", []))
+
+
+class DedupeOnImportTests(TestCase):
+    """Luật D15: gộp trùng ngay khi nạp; tìm kiếm chỉ hiện một bản ghi đại diện."""
+
+    def sync(self, source, rows, kind=MartyrRecord.SourceKind.COMMUNITY):
+        from matching.importing import RecordSync, row_hash
+        s = RecordSync(source, ["full_name"], log=lambda m: None)
+        for i, r in enumerate(rows):
+            rec = MartyrRecord(source_ref=f"{source}-{i}", source_kind=kind, **r)
+            s.add(rec, row_hash({k: str(v) for k, v in r.items()}))
+        return s.finish()
+
+    def test_same_person_from_two_sources_merged_at_import(self):
+        base = dict(full_name="Phạm Văn Đức", birth_year=1950, death_year=1972,
+                    hometown="xã Nghĩa An, huyện Tư Nghĩa, Quảng Ngãi")
+        self.sync("Danh sách A", [{**base, "cemetery": "NTLS Trường Sơn"}])
+        st = self.sync("Danh sách B", [base, {**base, "full_name": "Phạm Văn Đực"}])  # thứ 2: khác dấu
+        self.assertEqual(st.new, 2)
+        self.assertEqual(st.merged, 1)
+        recs = {r.full_name: r for r in MartyrRecord.objects.all()}
+        a = MartyrRecord.objects.get(source="Danh sách A")
+        b = MartyrRecord.objects.get(source="Danh sách B", full_name="Phạm Văn Đức")
+        self.assertEqual(a.match_item.case_id, b.match_item.case_id)
+        # đại diện = bản ghi ghi nhiều thông tin hơn (A có nghĩa trang); B trỏ về A
+        b.refresh_from_db()
+        self.assertEqual(b.merged_into_id, a.pk)
+        self.assertIsNone(recs["Phạm Văn Đực"].merged_into_id)  # khác dấu: không gộp (M28)
+        self.assertTrue(MatchItem.objects.get(record=b).dirty)  # bản ghi mới quét bằng hồ sơ gộp
+
+    def test_old_record_not_rescanned(self):
+        base = dict(full_name="Võ Văn Hai", birth_year=1949, death_year=1968, hometown="Điện Bàn, Quảng Nam")
+        self.sync("Nguồn cũ", [base])
+        MatchItem.objects.update(dirty=False)  # đã quét xong
+        self.sync("Nguồn mới", [base])
+        old = MatchItem.objects.get(record__source="Nguồn cũ")
+        self.assertIsNotNone(old.case_id)
+        self.assertFalse(old.dirty)
+
+    def test_same_cemetery_and_birth_year_counts_as_same_place(self):
+        # File Excel thường không ghi quê nhưng ghi nghĩa trang
+        self.sync("Excel", [dict(full_name="Đỗ Văn Ba", birth_year=1951, death_year=1970,
+                                 cemetery="NTLS Quốc gia Trường Sơn")])
+        st = self.sync("Ảnh", [dict(full_name="Đỗ Văn Ba", birth_year=1951, death_year=1970,
+                                    cemetery="Nghĩa trang liệt sĩ Trường Sơn")])
+        self.assertEqual(st.merged, 1)
+        # thiếu năm sinh: chưa đủ chắc (nghĩa trang lớn có thể trùng tên + năm hy sinh) -> không tự gộp
+        self.sync("Excel", [dict(full_name="Đỗ Văn Bốn", death_year=1970, cemetery="NTLS Quốc gia Trường Sơn")])
+        st = self.sync("Ảnh 2", [dict(full_name="Đỗ Văn Bốn", death_year=1970, cemetery="NTLS Quốc gia Trường Sơn")])
+        self.assertEqual(st.merged, 0)
+
+    def test_different_birth_year_not_merged(self):
+        self.sync("A", [dict(full_name="Lê Văn Năm", birth_year=1950, death_year=1972, hometown="Thanh Hóa")])
+        st = self.sync("B", [dict(full_name="Lê Văn Năm", birth_year=1955, death_year=1972, hometown="Thanh Hóa")])
+        self.assertEqual(st.merged, 0)
+        self.assertFalse(MartyrRecord.objects.filter(merged_into__isnull=False).exists())
+
+    def test_search_shows_one_row_with_other_sources(self):
+        base = dict(full_name="Trịnh Văn Sáu", birth_year=1947, death_year=1969, hometown="Thọ Xuân, Thanh Hóa")
+        self.sync("Cổng nhà nước", [base], kind=MartyrRecord.SourceKind.OFFICIAL)
+        self.sync("Danh sách cộng đồng", [{**base, "cemetery": "NTLS Đường 9"}])
+        c = APIClient()
+        r = c.get("/api/search/", {"q": "Trịnh Văn Sáu"}).json()
+        recs = [x["record"] for x in r["results"] if x["type"] == "record"]
+        self.assertEqual(len(recs), 1)
+        self.assertEqual(recs[0]["source"], "Cổng nhà nước")  # nguồn nhà nước làm đại diện
+        self.assertEqual([o["source"] for o in recs[0]["other_sources"]], ["Danh sách cộng đồng"])
+        # lọc chỉ nguồn cộng đồng: bản ghi cộng đồng vẫn hiện (đại diện của nó là nguồn nhà nước, bị lọc ra)
+        r = c.get("/api/search/", {"q": "Trịnh Văn Sáu", "source": "community"}).json()
+        self.assertEqual(r["count_records"], 1)
+        # xem mọi dòng nguồn
+        self.assertEqual(c.get("/api/records/", {"q": "Trịnh Văn Sáu", "all_rows": "1"}).json()["count"], 2)
+
+    def test_reject_unmerges_and_shows_again(self):
+        from matching.services import reject
+        base = dict(full_name="Hồ Văn Bảy", birth_year=1952, death_year=1973, hometown="Hương Khê, Hà Tĩnh")
+        self.sync("A", [base])
+        self.sync("B", [base])
+        pair = MatchPair.objects.get(status="approved")
+        admin = mk("admin_d15")
+        reject(pair, admin, "Đối chiếu giấy báo tử: hai người khác nhau")
+        self.assertFalse(MartyrRecord.objects.filter(merged_into__isnull=False).exists())
+
+    def test_representative_combines_fields_from_all_sources(self):
+        from matching.services import reject
+        base = dict(full_name="Trịnh Văn Tám", birth_year=1947, death_year=1969, hometown="Thọ Xuân, Thanh Hóa")
+        self.sync("Cổng nhà nước", [{**base, "unit": "E48"}], kind=MartyrRecord.SourceKind.OFFICIAL)
+        self.sync("Danh sách mộ", [{**base, "cemetery": "NTLS Đường 9", "grave_location": "Lô A hàng 2 mộ 5",
+                                    "unit": "Trung đoàn 48 (E48)"}])
+        c = APIClient()
+        recs = [x["record"] for x in c.get("/api/search/", {"q": "Trịnh Văn Tám"}).json()["results"]
+                if x["type"] == "record"]
+        self.assertEqual(len(recs), 1)
+        r = recs[0]
+        self.assertEqual(r["source"], "Cổng nhà nước")
+        # trường đại diện để trống được điền từ nguồn khác, có ghi nguồn; trường đã có thì giữ (không ghi đè)
+        self.assertEqual(r["cemetery"], "NTLS Đường 9")
+        self.assertEqual(r["grave_location"], "Lô A hàng 2 mộ 5")
+        self.assertEqual(r["unit"], "E48")
+        self.assertEqual(r["filled_from"], {"cemetery": "Danh sách mộ", "grave_location": "Danh sách mộ"})
+        self.assertNotIn("combined", r)
+        # tìm theo thông tin chỉ nguồn khác có vẫn ra bản ghi tổng hợp
+        r2 = c.get("/api/search/", {"q": "Trịnh Văn Tám, Đường 9"}).json()
+        self.assertEqual(r2["count_records"], 1)
+        # cột gốc của bản ghi nhà nước không bị sửa
+        off = MartyrRecord.objects.get(source="Cổng nhà nước")
+        self.assertEqual(off.cemetery, "")
+        # tách ra: bỏ phần tổng hợp
+        reject(MatchPair.objects.get(status="approved"), mk("admin_comb"), "khác người")
+        off.refresh_from_db()
+        self.assertIsNone(off.combined)
+        self.assertNotIn("duong 9", off.search_text)
+
+
+class NoConflictMergeTests(TestCase):
+    """Luật D17: không tự gộp khi hai nguồn ghi khác nhau ở trường cả hai cùng có."""
+
+    def test_format_only_differences_are_not_conflicts(self):
+        from matching.conflicts import differs
+        same = [
+            ("hometown", "Khai Sơn - Anh Sơn - Nghệ An", "Khai Sơn-Anh Sơn-Nghệ An"),
+            ("hometown", "Thiệu Hoá, Thanh Hoá", "Thiệu Hóa, Thanh Hóa"),
+            ("hometown", "Điện Bàn", "Điện Bàn, Quảng Nam"),
+            ("hometown", "Đức Thịnh - Đức Thọ - Hà Tĩnh", "Đức Thịnh, Đức Thọ, Nghệ Tĩnh"),
+            ("hometown", "Bắc Khê, Thạch Khê, Thạch Hà", "Thạch Khê, Thạch Hà, Hà Tĩnh"),
+            ("cemetery", "Nghĩa trang liệt sĩ Xã Triệu Ái - tỉnh Quảng Trị",
+             "NTLS xã Triệu Ái, huyện Triệu Phong, Quảng Trị"),
+            ("cemetery", "Nghĩa trang liệt sĩ QG Trường Sơn", "NTLS Quốc gia Trường Sơn"),
+            ("grave_location", "Hàng: D", "Khu mộ: 6, Hàng mộ: D, Số mộ: 3"),
+            ("rank", "H1", "Hạ sỹ"),
+            ("death_date", "04/12/1968", "12/4/1968"),
+            ("death_date", "1974", "05/08/1974"),
+            ("birth_year", 1950, None),
+            # sửa 17/12/2026: lỗi gõ ở đúng một cấp khi cấp khác khớp; viết liền/rời; phiên hiệu đơn vị
+            ("hometown", "Trường Thạnh, Cát Tiến", "Trường Thanh, Cát Tiến"),
+            ("hometown", "Hộp Đức, An Thụy, Hải Phòng", "Hợp Đức, An Thụy, Hải Phòng"),
+            ("hometown", "Thương Nghi - Nghi Xuân - Thanh Hóa", "Phượng Nghi, Nghi Xuân, Thanh Hóa"),
+            ("hometown", "Tịnh Bắc - Sơn Tịnh", "Tĩnh Bắc, Sơn Tịnh, Nghĩa Bình"),
+            ("cemetery", "IAGRAI", "NTLS huyện Ia Grai, Gia Lai"),
+            ("cemetery", "Mộc Hóa - Thị trấn Mộc Hóa - Huyện Mộc Hóa - Long An",
+             "NTLS liên huyện Mộc Hóa & Kiến Tường, Long An"),
+            ("unit", "D4 - E174", "D4E174"),
+            ("unit", "D2 Tỉnh đội Gia Lai-Kon Tum", "Tiểu đoàn 2"),
+            ("unit", "Tiểu Đoàn 1, Quảng Đà", "Quân Đội Nhân Dân Việt Nam"),
+            ("position", "B Phó QĐNDVN", "B Phó Quân Đội"),
+            ("rank", "H1AT", "H1"),
+        ]
+        for f, a, b in same:
+            self.assertFalse(differs(f, a, b), (f, a, b))
+        diff = [
+            ("hometown", "Trường Thạnh", "Trường Thanh"),  # không còn cấp nào khác để đối chiếu
+            ("hometown", "Tân Tiến, Tiên Lãng, Hải Phòng", "Tiên Tiến, Tiên Lãng, Hải Phòng"),  # sai hai chữ
+            ("hometown", "Thanh Hải, Hải Hậu, Nam Hà", "Thanh Hà, Hải Hãn, Nam Hà"),  # lỗi ở hai cấp
+            ("death_date", "28/07/1965", "01/07/1965"),
+            ("rank", "H3", "Hạ sĩ"),
+            ("position", "A Phó", "B Phó"),
+            ("unit", "C1 D2", "C2 D2"),
+            ("cemetery", "NTLS xã Gio Mỹ", "NTLS xã Gio Hải"),
+            ("cemetery", "NTLS huyện Tân Biên, Tây Ninh", "NTLS huyện Trảng Bom, Đồng Nai"),
+            ("grave_location", "Số mộ: 4 - Hàng: 8 - Lô: 7", "Lô: 4 - Hàng: 8 - Số mộ: 214"),
+            ("death_date", "20/11/1969", "12/10/1969"),
+            ("birth_year", 1950, 1951),
+        ]
+        for f, a, b in diff:
+            self.assertTrue(differs(f, a, b), (f, a, b))
+
+    def test_import_does_not_merge_when_a_field_differs(self):
+        sync = DedupeOnImportTests.sync
+        base = dict(full_name="Phan Văn Mười", birth_year=1950, death_year=1972, hometown="Hải Lăng, Quảng Trị")
+        sync(self, "A", [{**base, "death_date": "12/05/1972"}])
+        st = sync(self, "B", [{**base, "death_date": "20/09/1972"}])
+        self.assertEqual(st.merged, 0)
+        st = sync(self, "C", [{**base, "death_date": "5/1972", "cemetery": "NTLS Đường 9"}])
+        self.assertEqual(st.merged, 1)  # khớp với A (ngày chỉ ghi tháng/năm), một bên để trống nghĩa trang
+        # D ghi khác nghĩa trang với C đã trong hồ sơ -> không gộp bắc cầu dù khớp A
+        st = sync(self, "D", [{**base, "death_date": "12/5/1972", "cemetery": "NTLS Trường Sơn"}])
+        self.assertEqual(st.merged, 0)
+
+    def test_recheck_undoes_old_auto_merges_with_conflicts(self):
+        from matching.services import approve
+        a = ApproveConfidentDuplicatesTests.rec(self, "Ngô Văn Một", "X", hometown="Hải Lăng, Quảng Trị")
+        b = ApproveConfidentDuplicatesTests.rec(self, "Ngô Văn Một", "Y", hometown="Gio Linh, Quảng Trị")
+        p = MatchPair.objects.create(item_a=a, item_b=b, score=100, status="pending", score_breakdown={})
+        approve(p, None, "Tự gộp (100 điểm, thử)", merge=True)
+        self.assertTrue(MartyrRecord.objects.filter(merged_into__isnull=False).exists())
+        call_command("approve_confident_duplicates", "--recheck", stdout=io.StringIO())
+        p.refresh_from_db()
+        self.assertEqual(p.status, "pending")
+        self.assertIn("D17", p.review_note)
+        self.assertFalse(MartyrRecord.objects.filter(merged_into__isnull=False).exists())
+
+
+class SplitTransitiveMergeTests(TestCase):
+    def test_recheck_splits_record_conflicting_with_another_member(self):
+        from matching.services import approve
+        rec = ApproveConfidentDuplicatesTests.rec
+        a = rec(self, "Ngô Văn Hai", "X", hometown="Hải Lăng, Quảng Trị")
+        b = rec(self, "Ngô Văn Hai", "Y")
+        c = rec(self, "Ngô Văn Hai", "Z", hometown="Gio Linh, Quảng Trị")
+        for x, y in ((a, b), (b, c)):  # A~B, B~C khớp; A, C ghi quê khác nhau
+            p = MatchPair.objects.create(item_a=x, item_b=y, score=100, status="pending", score_breakdown={})
+            approve(p, None, "Tự gộp (100 điểm, thử)", merge=True)
+        self.assertEqual(MatchItem.objects.filter(case__isnull=False).count(), 3)
+        call_command("approve_confident_duplicates", "--recheck", stdout=io.StringIO())
+        c.refresh_from_db()
+        self.assertIsNone(c.case_id)  # C tách ra, A và B vẫn chung hồ sơ
+        a.refresh_from_db(); b.refresh_from_db()
+        self.assertEqual(a.case_id, b.case_id)
+        self.assertEqual(MatchPair.objects.get(item_a=b, item_b=c).status, "pending")
+
+
+class ApproveConfidentDuplicatesTests(TestCase):
+    """Luật D16: duyệt hàng loạt cặp ≥ 99 điểm giữa hai bản ghi nguồn cộng đồng."""
+
+    def rec(self, name, source, kind=MartyrRecord.SourceKind.COMMUNITY, **kw):
+        r = MartyrRecord.objects.create(full_name=name, source=source, source_ref=f"{source}-{name}",
+                                        source_kind=kind, death_year=1970, **kw)
+        pipeline.sync_records()
+        return MatchItem.objects.get(record=r)
+
+    def pair(self, a, b, score):
+        return MatchPair.objects.create(item_a=a, item_b=b, score=score, status="pending", score_breakdown={})
+
+    def test_only_community_record_pairs_above_99(self):
+        from django.core.management import call_command
+        ok = self.pair(self.rec("Lê Văn Một", "Excel", hometown="Nam Định"),
+                       self.rec("Lê Văn Một", "nguoiduado", cemetery="NTLS Tân Biên"), 99.2)
+        low = self.pair(self.rec("Lê Văn Hai", "Excel"), self.rec("Lê Văn Hai", "Ảnh"), 97.0)
+        off = self.pair(self.rec("Lê Văn Ba", "Excel"),
+                        self.rec("Lê Văn Ba", "Cổng", kind=MartyrRecord.SourceKind.OFFICIAL), 100)
+        call_command("approve_confident_duplicates", stdout=io.StringIO())
+        for p, st in ((ok, "approved"), (low, "pending"), (off, "pending")):
+            p.refresh_from_db()
+            self.assertEqual(p.status, st)
+        rep = MartyrRecord.objects.get(full_name="Lê Văn Một", merged_into__isnull=True)
+        self.assertTrue(rep.combined)
+        self.assertEqual(MartyrRecord.objects.filter(full_name="Lê Văn Một").count(), 2)  # không xóa dòng nguồn
+
+    def test_99_point_community_pair_is_auto_merged_by_m27(self):
+        """D16 nhập vào M27: không cần chạy lệnh, cặp cộng đồng từ 99 điểm không xung đột được tự gộp khi vét."""
+        from matching.services import auto_merge_duplicates, auto_merge_reason
+        from django.conf import settings
+        v = settings.MATCHING["SCORER_VERSION"]
+        ok = self.pair(self.rec("Lê Văn Bốn", "Excel", hometown="Hợp Đức, An Thụy, Hải Phòng"),
+                       self.rec("Lê Văn Bốn", "Ảnh", hometown="Hộp Đức, An Thụy, Hải Phòng"), 99.1)
+        bad = self.pair(self.rec("Lê Văn Năm", "Excel", death_date="28/07/1970"),
+                        self.rec("Lê Văn Năm", "Ảnh", death_date="01/07/1970"), 99.1)
+        off = self.pair(self.rec("Lê Văn Sáu", "Excel"),
+                        self.rec("Lê Văn Sáu", "Cổng", kind=MartyrRecord.SourceKind.OFFICIAL), 99.1)
+        MatchPair.objects.update(scorer_version=v)
+        self.assertIn("D16", auto_merge_reason(ok))
+        auto_merge_duplicates()
+        for p, st in ((ok, "approved"), (bad, "rejected"), (off, "pending")):
+            p.refresh_from_db()
+            self.assertEqual(p.status, st)
+        self.assertIn("D17", bad.review_note)  # xung đột nội dung: đóng, không gộp; người duyệt vẫn mở lại được

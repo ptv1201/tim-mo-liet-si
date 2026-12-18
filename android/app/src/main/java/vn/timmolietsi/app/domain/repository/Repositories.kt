@@ -51,6 +51,9 @@ interface PostRepository {
     suspend fun reportComment(id: Long, reason: String)
     suspend fun blockUser(userId: Long)
     suspend fun uploadImage(postId: Long, bytes: ByteArray, mime: String)
+    /** Đính kèm file (Excel/CSV/PDF/Word) vào bài. */
+    suspend fun uploadFile(postId: Long, bytes: ByteArray, mime: String, fileName: String)
+    suspend fun removeFile(postId: Long, fileId: Long)
     suspend fun imageBytes(url: String): ByteArray
 }
 

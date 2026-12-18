@@ -76,7 +76,7 @@ def chat_json(system_prompt: str, user_text: str, purpose: str = "extract") -> d
 
 
 def chat_json_image(system_prompt: str, user_text: str, image: bytes, mime: str = "image/jpeg",
-                    purpose: str = "vision", max_tokens: int = 3000) -> dict | None:
+                    purpose: str = "vision", max_tokens: int = 5000) -> dict | None:
     """Gửi MỘT ảnh kèm câu hỏi cho deepseek-flash (model này đọc được ảnh), nhận về JSON.
 
     Ảnh gửi ở độ phân giải gốc (detail "original"): thu nhỏ về 512px thì chữ trên giấy tờ không đọc được.

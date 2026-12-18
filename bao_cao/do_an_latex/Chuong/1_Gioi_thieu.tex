@@ -1,0 +1,32 @@
+\documentclass[../DoAn.tex]{subfiles}
+\begin{document}
+
+\section{Đặt vấn đề}
+\label{section:1.1}
+
+Theo các số liệu được cơ quan quản lý nhà nước về người có công nhiều lần công bố, cả nước có trên 1,2 triệu liệt sĩ; một phần lớn vẫn chưa tìm được hài cốt, hoặc đã an táng trong nghĩa trang nhưng mộ chưa xác định được danh tính\doichieu. Việc tìm mộ chủ yếu vẫn do thân nhân, phần lớn là người cao tuổi, tự thực hiện: hỏi đồng đội cũ, tra cứu các trang thông tin, đăng bài trên mạng xã hội, đến nghĩa trang đọc từng bia mộ.
+
+Thông tin phục vụ tìm kiếm không thiếu nhưng phân tán và không nối được với nhau. Trang thông tin của cơ quan nhà nước ghi quê quán, nơi hy sinh nhưng thường thiếu nghĩa trang; trang tình nguyện tổng hợp hồ sơ theo đơn vị nhưng không có nơi an táng; danh sách mộ theo nghĩa trang được chia sẻ dưới dạng file Excel hoặc ảnh chụp nhưng chỉ khoảng 17\% bản ghi có quê quán; còn bài tìm mộ trên mạng xã hội là văn bản tự do, không tìm kiếm được bằng máy. Việc nối các mảnh thông tin này gặp ba khó khăn đặc thù: tên người trùng rất nhiều (kho dữ liệu của đồ án có 438 người tên ``Nguyễn Văn An'', 50 người hy sinh cùng năm 1972); giấy tờ thời chiến ghi sai hoặc thiếu (khai tăng tuổi, thiếu tên đệm, sai dấu); và địa danh thay đổi nhiều lần qua các đợt hợp nhất tỉnh sau năm 1975 và đợt sắp xếp còn 34 tỉnh, thành từ ngày 01/07/2025. Bên cạnh đó, trên mạng xã hội số điện thoại của thân nhân hiển thị công khai, không có kiểm duyệt, tạo điều kiện cho các hình thức lừa đảo ``chỉ mộ''.
+
+Nếu các mảnh thông tin được gom lại, chuẩn hóa và nối với nhau có kiểm soát, thân nhân sẽ có một kênh tìm kiếm có hệ thống, người biết thông tin có thể đưa điều mình biết tới đúng gia đình, và tình nguyện viên có thể đối chiếu nhanh danh sách mộ với các yêu cầu tìm kiếm.
+
+\section{Mục tiêu và phạm vi đề tài}
+\label{section:1.2}
+
+Các cách tìm thông tin hiện nay gồm tra cứu chuyên trang của cơ quan nhà nước, trang tình nguyện, đăng bài trên nhóm mạng xã hội và hỏi trực tiếp nghĩa trang (khảo sát chi tiết ở Mục~\ref{section:2.1}). Hạn chế chung là không cách nào \emph{nối} được thông tin giữa các nguồn: ô tìm kiếm chỉ trả về bản ghi chứa đúng chuỗi được gõ, không hiểu ``Hà Nam Ninh'' bao gồm Nam Định hay ``Trung đoàn 24'' và ``E24'' là một; đồng thời các kênh cộng đồng thiếu cơ chế bảo vệ người dùng.
+
+Đồ án đặt mục tiêu xây dựng hệ thống gồm máy chủ và ứng dụng Android với năm chức năng chính: thu thập và chuẩn hóa dữ liệu nhiều nguồn, cập nhật tăng dần; tìm kiếm không dấu có hiểu tên tỉnh cũ; so khớp tự động có giải thích; kiểm duyệt bài đăng và kết quả khớp; kết nối liên hệ qua người trung gian. Về phạm vi, hệ thống chỉ đưa ra \emph{gợi ý}; việc xác định danh tính liệt sĩ thuộc thẩm quyền của cơ quan nhà nước theo Pháp lệnh Ưu đãi người có công với cách mạng~\cite{pl02_2020}, và mọi dữ liệu thu thập được gắn nhãn ``chưa xác minh''.
+
+\section{Định hướng giải pháp}
+\label{section:1.3}
+
+Đồ án tiếp cận vấn đề như một bài toán \emph{so khớp bản ghi} (entity resolution)~\cite{christen2012} có người kiểm duyệt. Chấm điểm bằng luật có trọng số được chọn thay cho học máy vì chưa có đủ dữ liệu gán nhãn và người kiểm duyệt cần biết vì sao một cặp được điểm như vậy. Giải pháp gồm máy chủ Django REST Framework và ứng dụng Android viết bằng Kotlin, Jetpack Compose; dữ liệu được thu thập bằng crawler Selenium, nhập tăng dần theo mã băm từng dòng; mô hình ngôn ngữ lớn chỉ được dùng có kiểm soát để đọc ảnh và văn bản tự do.
+
+Đồ án có hai nhóm đóng góp chính. Về \emph{thu thập và xử lý dữ liệu}: kho 947.258 dòng nguồn từ sáu nguồn được nạp tăng dần; cơ chế gộp trùng ngay khi nạp thành bản ghi tổng hợp, chỉ tự gộp khi các nguồn không xung đột nội dung; chuẩn hóa địa danh qua các thời kỳ và công thức so khớp tên tiếng Việt mô tả bằng 29 luật có căn cứ, kèm bộ công cụ đánh giá chạy lại được. Về \emph{phân tích nghiệp vụ và thiết kế ứng dụng}: vai trò, loại dữ liệu và điểm kiểm soát được rút ra từ dữ liệu bài đăng thật; quy trình kiểm duyệt 17 quy tắc tách bạch ``gợi ý với ``đã xác minh; ứng dụng đăng bài và tìm kiếm một ô cho người dùng cao tuổi, cấu hình được từ máy chủ sau khi phát hành. Hệ thống đạt F1 bằng 1,0 trên bộ 34 cặp có nhãn, tìm lại đúng mộ gốc 94,0\% trên 300 bài giả lập từ dữ liệu thật, với 156 kiểm thử tự động đều đạt.
+
+\section{Bố cục đồ án}
+\label{section:1.4}
+
+Chương 2 khảo sát hiện trạng và nhu cầu, trình bày biểu đồ use case, quy trình nghiệp vụ chính, đặc tả bốn use case quan trọng và các yêu cầu phi chức năng. Chương 3 trình bày nền tảng lý thuyết của bài toán so khớp bản ghi, cách xử lý tên và địa danh tiếng Việt, cách dùng mô hình ngôn ngữ lớn có kiểm soát và các công nghệ được chọn kèm phương án thay thế. Chương 4 trình bày thiết kế kiến trúc, thiết kế chi tiết, kết quả xây dựng, kiểm thử và triển khai. Chương 5 trình bày các đóng góp nổi bật theo hai hướng: thu thập và xử lý dữ liệu (thu thập nhiều nguồn, gộp trùng thành bản ghi tổng hợp, chuẩn hóa địa danh, công thức so khớp có căn cứ và phương pháp đánh giá), và phân tích nghiệp vụ, thiết kế ứng dụng (phân tích từ dữ liệu thật, quy trình kiểm duyệt có xác minh, thiết kế cho người dùng cao tuổi và vận hành lâu dài). Chương 6 tổng kết và nêu hướng phát triển.
+
+\end{document}

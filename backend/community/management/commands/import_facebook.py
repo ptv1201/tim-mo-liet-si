@@ -44,6 +44,14 @@ def guess_kind(text: str) -> str:
     n = " " + norm(text)[:1500] + " "
     if any(" " + k in n for k in FINDING_FAMILY):
         return Post.Kind.PROVIDING
+    # Bài đăng danh sách mộ theo nghĩa trang ("NTLS TỈNH LONG AN – PHẦN 2 (Danh sách 3523 liệt sĩ…)"): cung cấp
+    # thông tin, dù nội dung có chữ "tìm" (lời kêu gọi thân nhân tìm đến)
+    head = n[:300]
+    if " danh sach " in n and (" ntls " in head or " nghia trang " in head or " liet si " in head):
+        return Post.Kind.PROVIDING
+    # Bài chỉ có tên nghĩa trang kèm album ảnh mộ ("NTLS CAM LỘ - QUẢNG TRỊ")
+    if n.startswith((" ntls ", " nghia trang ")):
+        return Post.Kind.PROVIDING
     s = sum(n.count(" " + k) for k in SEEKING_HINTS)
     p = sum(n.count(" " + k) for k in PROVIDING_HINTS)
     return Post.Kind.PROVIDING if p > s else Post.Kind.SEEKING

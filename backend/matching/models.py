@@ -62,6 +62,16 @@ class MartyrRecord(models.Model):
     verified_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     verification_note = models.CharField("ghi chú xác minh", max_length=500, blank=True)
 
+    # Bản ghi này đã được gộp vào hồ sơ của một liệt sĩ có bản ghi ĐẠI DIỆN khác (luật D15): tìm kiếm chỉ hiện bản
+    # ghi đại diện, bản ghi này hiện ở mục "nguồn khác cùng ghi nhận". Dòng nguồn vẫn giữ để biết nguồn nào ghi gì.
+    merged_into = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL,
+                                    related_name="merged_records", verbose_name="gộp vào bản ghi đại diện")
+
+    # Chỉ có ở bản ghi ĐẠI DIỆN: các trường bản ghi này để trống nhưng nguồn khác trong cùng hồ sơ có ghi
+    # {trường: {"value": …, "source": tên nguồn, "record": id}}. API trả bản ghi đại diện đã điền thêm các trường này,
+    # nên một liệt sĩ hiện thành MỘT bản ghi tổng hợp từ mọi nguồn; cột gốc không bị sửa (vẫn biết nguồn nào ghi gì).
+    combined = models.JSONField("thông tin tổng hợp từ nguồn khác", null=True, blank=True)
+
     search_text = models.TextField(editable=False, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True, db_index=True)
@@ -79,11 +89,19 @@ class MartyrRecord(models.Model):
     SEARCH_FIELDS = ("full_name", "aliases", "hometown", "unit", "rank", "position", "death_place",
                      "death_reason", "cemetery", "grave_location", "relics", "burial_story", "relatives")
 
-    def save(self, *args, **kwargs):
+    def build_search_text(self) -> str:
+        """Văn bản tìm kiếm: các trường của chính bản ghi + các trường tổng hợp từ nguồn khác (nếu là đại diện)."""
         from .normalize import norm
-        text = " ".join(str(getattr(self, f) or "") for f in self.SEARCH_FIELDS)
-        years = " ".join(str(y) for y in (self.birth_year, self.death_year) if y)
-        self.search_text = " " + norm(text + " " + years) + " "
+        vals = {f: getattr(self, f) for f in self.SEARCH_FIELDS + ("birth_year", "death_year")}
+        for f, v in (self.combined or {}).items():
+            if f in vals and not vals[f]:
+                vals[f] = v.get("value")
+        text = " ".join(str(vals[f] or "") for f in self.SEARCH_FIELDS)
+        years = " ".join(str(y) for y in (vals["birth_year"], vals["death_year"]) if y)
+        return " " + norm(text + " " + years) + " "
+
+    def save(self, *args, **kwargs):
+        self.search_text = self.build_search_text()
         super().save(*args, **kwargs)
 
     def full_text(self) -> str:
@@ -152,6 +170,8 @@ class MatchItem(models.Model):
     case = models.ForeignKey(Case, null=True, blank=True, on_delete=models.SET_NULL, related_name="items")
 
     norm_name = models.CharField(max_length=120, blank=True, db_index=True)
+    accent_name = models.CharField(max_length=120, blank=True,
+                                   help_text="Họ tên giữ dấu, chữ thường: phân biệt Tám/Tâm/Tam (luật M28)")
     given_name = models.CharField(max_length=30, blank=True, db_index=True)
     aliases = models.JSONField(default=list)
     birth_year = models.PositiveSmallIntegerField(null=True, blank=True, db_index=True)
@@ -164,6 +184,8 @@ class MatchItem(models.Model):
     units = models.JSONField(default=list)
     parents = models.JSONField(default=list)
     cemetery = models.CharField(max_length=200, blank=True)
+    death_area = models.JSONField(default=list, help_text="Tỉnh cũ nơi hy sinh (luật M29)")
+    cemetery_area = models.JSONField(default=list, help_text="Tỉnh cũ của nghĩa trang (luật M29)")
 
     version = models.CharField(max_length=64)
     dirty = models.BooleanField(default=True, db_index=True)
@@ -215,6 +237,11 @@ class MatchPair(models.Model):
     reviewed_at = models.DateTimeField(null=True, blank=True)
     review_note = models.TextField("ghi chú người duyệt", blank=True)
     notified_at = models.DateTimeField(null=True, blank=True)
+    # Duyệt / gửi thông báo chỉ là GỢI Ý. Chỉ khi đã XÁC MINH (đối chiếu nguồn nhà nước, gia đình xác nhận…) mới
+    # gộp hai bên vào một hồ sơ liệt sĩ (luật D14). Trùng dữ liệu giữa hai bản ghi nguồn thì duyệt = xác minh.
+    verified_at = models.DateTimeField(null=True, blank=True)
+    verified_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    verify_note = models.TextField("căn cứ xác minh", blank=True)
     # Đồng ý chia sẻ liên hệ (chỉ áp dụng cho bên là bài đăng có tác giả)
     consent_a = models.BooleanField(default=False)
     consent_b = models.BooleanField(default=False)

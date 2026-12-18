@@ -24,7 +24,9 @@ from .models import ImageReading, MartyrRecord, MatchItem
 from .normalize import is_nameless, norm, redact_pii
 
 log = logging.getLogger(__name__)
-VERSION = "img-v1"  # lời nhắc gửi DeepSeek; đổi lời nhắc thì tăng để đọc lại
+# Phiên bản lời nhắc; đổi lời nhắc theo hướng khác thì tăng để đọc lại (tốn tiền). Lần thêm câu "chỗ mờ để null"
+# KHÔNG tăng: kết quả cũ được lọc lại bằng code (_clean_person, lệnh read_post_images --reclean), không cần đọc lại.
+VERSION = "img-v1"
 LIST_SOURCE = "Đóng góp cộng đồng – danh sách đọc từ ảnh bài Facebook"
 MAX_PERSONS = 80
 _YEAR = re.compile(r"\b(18[89]\d|19\d\d|20[0-2]\d)\b")
@@ -47,6 +49,8 @@ Quy tắc:
 - useful=true chỉ khi đọc được ít nhất họ tên liệt sĩ kèm một thông tin khác (năm, quê, đơn vị, nơi an táng...).
 - text: chép lại NGUYÊN VĂN phần chữ đọc được (tối đa 3000 ký tự), giữ dấu tiếng Việt.
 - persons: mỗi liệt sĩ một phần tử, CHỈ ghi điều đọc được rõ trong ảnh, KHÔNG đoán. Trường không có thì null.
+  Chỗ nào mờ, bị che, đọc không chắc thì để null, TUYỆT ĐỐI không viết "...", "?", không điền chữ đoán.
+  Không đọc trọn được họ tên thì bỏ người đó.
   Năm phải là số 4 chữ số. Không đưa người thân/người khai vào persons (chỉ ghi tên cha/mẹ vào father_name/mother_name).
 - note: một câu ngắn mô tả ảnh."""
 
@@ -69,21 +73,72 @@ def _year(v):
     return int(m.group(1)) if m else None
 
 
+# Dấu hiệu model "cố đọc" chỗ mờ: chữ bị cắt ("F...", "xã Thạch..., huyện..."), dấu hỏi, ô trống "[?]", "không rõ"
+_UNSURE = re.compile(r"\.\.\.|…|\?|\[(?!đã ẩn\])[^\]]*\]|không rõ|khong ro|không đọc được|xxx", re.I)
+
+
+def _unsure(v) -> bool:
+    return bool(_UNSURE.search(str(v or "")))
+
+
 def _clean_person(p: dict) -> dict | None:
+    """Chỉ giữ điều đọc RÕ trong ảnh. Trường có chữ bị cắt / đoán thì bỏ hẳn trường đó (không nhét chữ đoán vào
+    dữ liệu); tên không đọc trọn ("Nguyễn ...") thì bỏ cả người."""
     if not isinstance(p, dict):
         return None
     name = " ".join(str(p.get("name") or "").split())[:120]
-    if not name or is_nameless(name) or len(name.split()) < 2:  # "BÌNH": một chữ thì không xác định được người
+    if not name or is_nameless(name) or len(name.split()) < 2 or _unsure(name):  # "BÌNH", "Nguyễn ..." -> bỏ
         return None
     if name.isupper():
         name = name.title()  # bia mộ khắc chữ hoa: "NGUYỄN VĂN LỤC" -> "Nguyễn Văn Lục"
-    out = {"name": name, "birth_year": _year(p.get("birth_year")), "death_year": _year(p.get("death_year"))}
+    out = {"name": name,
+           "birth_year": None if _unsure(p.get("birth_year")) else _year(p.get("birth_year")),
+           "death_year": None if _unsure(p.get("death_year")) else _year(p.get("death_year"))}
     for k in ("hometown", "unit", "rank", "death_place", "cemetery", "grave_location", "father_name", "mother_name"):
         v = p.get(k)
-        out[k] = redact_pii(str(v).strip())[:200] if isinstance(v, str) and v.strip() else ""
+        ok = isinstance(v, str) and v.strip() and not _unsure(v)
+        out[k] = redact_pii(str(v).strip())[:200] if ok else ""
     if not any(v for k, v in out.items() if k != "name"):
         return None  # chỉ có tên, không có năm/quê/đơn vị/nơi an táng: không đủ để dùng
     return out
+
+
+def reclean_readings() -> dict:
+    """Lọc lại kết quả ĐÃ ĐỌC bằng quy tắc hiện hành (không gọi DeepSeek): bỏ trường đoán, người tên không trọn;
+    ảnh không còn ai đủ thông tin thì thành "không hữu ích". Sau đó đồng bộ bản ghi danh sách."""
+    stats = {"readings": 0, "fields_or_people_dropped": 0, "became_not_useful": 0}
+    for r in ImageReading.objects.filter(useful=True):
+        cleaned = [x for x in (_clean_person(p) for p in r.persons) if x]
+        if cleaned == r.persons:
+            continue
+        stats["readings"] += 1
+        stats["fields_or_people_dropped"] += 1
+        if cleaned:
+            r.persons = cleaned
+            r.save(update_fields=["persons", "updated_at"])
+        else:
+            r.persons, r.useful, r.kind = [], False, ImageReading.Kind.NOT_USEFUL
+            r.save(update_fields=["persons", "useful", "kind", "updated_at"])
+            stats["became_not_useful"] += 1
+    stats.update(sync_list_records())
+    return stats
+
+
+def sync_list_records() -> dict:
+    """Nhập lại bản ghi danh sách từ mọi kết quả hữu ích và XÓA bản ghi không còn ứng với người nào đọc được."""
+    from community.models import Post
+    readings = list(ImageReading.objects.filter(useful=True).select_related("image__post"))
+    st = import_lists(readings)
+    keep = set()
+    for post in Post.objects.filter(pk__in={r.image.post_id for r in readings}):
+        keep |= {f"p{post.pk}-i{r.image_id}-{i + 1}" for r, i, _ in list_people(post)}
+    # Lọc bằng Python: `exclude(source_ref__in=keep)` vượt giới hạn số tham số của SQLite khi danh sách lớn.
+    stale = [pk for pk, ref in MartyrRecord.objects.filter(source=LIST_SOURCE).values_list("pk", "source_ref")
+             if ref not in keep]
+    st["removed"] = len(stale)
+    for i in range(0, len(stale), 500):
+        MartyrRecord.objects.filter(pk__in=stale[i:i + 500]).delete()
+    return st
 
 
 def read_image(post_image) -> ImageReading | None:
@@ -145,6 +200,11 @@ def list_people(post, readings=None) -> list[tuple]:
         readings = list(ImageReading.objects.filter(image__post=post, useful=True))
     readings = [r for r in readings if r.useful and r.image.post_id == post.pk]
     items = [(r, i, p) for r in readings for i, p in enumerate(r.persons)]
+    # Bài có cả file danh sách: người đã nạp từ file (gõ sẵn, đủ cột hơn) thì không nhập lại từ ảnh (luật D13)
+    from .attachments import file_names_for_post
+    in_file = file_names_for_post(post.pk)
+    if in_file:
+        items = [(r, i, p) for r, i, p in items if norm_name(p["name"]) not in in_file]
     if is_list_post(post):
         return items
     grave_kinds = (ImageReading.Kind.GRAVE, ImageReading.Kind.LIST)  # bằng chứng mộ / nghĩa trang

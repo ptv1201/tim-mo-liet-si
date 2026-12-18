@@ -74,6 +74,10 @@ if not IS_POSTGRES:
     # SQLite chỉ cho một bên ghi một lúc; mặc định chờ khóa 5 giây thì lượt quét nền bị "database is locked"
     # khi người kiểm duyệt đang duyệt trên app. Chờ tới 30 giây.
     DATABASES["default"].setdefault("OPTIONS", {})["timeout"] = 30
+    # Chế độ WAL: lượt quét giữ con trỏ đọc hàng giờ; ở chế độ mặc định, đang có người đọc thì tiến trình khác
+    # (máy chủ app, lệnh tay) không ghi được và hai bên khóa chéo nhau -> "database is locked" dù đã chờ 30 giây.
+    # WAL cho phép đọc và ghi song song (chỉ còn ghi-ghi phải xếp hàng).
+    DATABASES["default"]["OPTIONS"]["init_command"] = "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;"
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 8}},
@@ -122,9 +126,12 @@ MATCHING = {
     # Vùng "sát ngưỡng" mới gọi LLM xếp hạng lại
     "LLM_RERANK_BAND": (50.0, 80.0),
     "MAX_CANDIDATES": 50,
-    "SCORER_VERSION": "score-v8",
+    "SCORER_VERSION": "score-v9",  # v9: tên khác dấu (M28), khoảng cách nơi hy sinh ↔ nghĩa trang (M29)
     # Số ảnh bài đăng mới đọc bằng DeepSeek mỗi lượt quét (0 = tắt). ~$0,0005/ảnh
-    "IMAGES_PER_RUN": int(os.environ.get("MATCH_IMAGES_PER_RUN", 30)),
+    # TẠM DỪNG đọc ảnh (04/12/2026, theo yêu cầu chủ dự án): mặc định 0; đọc tiếp thì đặt lại 30
+    "IMAGES_PER_RUN": int(os.environ.get("MATCH_IMAGES_PER_RUN", 0)),
+    # Số file đính kèm / link file chia sẻ trong bài được tải và nạp mỗi lượt quét (0 = tắt). Không tốn phí AI.
+    "FILES_PER_RUN": int(os.environ.get("MATCH_FILES_PER_RUN", 5)),
 }
 
 # --- DeepSeek (tùy chọn). Không có API key thì chỉ dùng tầng luật -------------

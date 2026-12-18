@@ -1,0 +1,20 @@
+\documentclass[../DoAn.tex]{subfiles}
+\begin{document}
+
+\begin{center}
+    \Large{\textbf{TÓM TẮT NỘI DUNG ĐỒ ÁN}}\\
+\end{center}
+\vspace{1cm}
+Thông tin về mộ liệt sĩ hiện nằm rải rác ở trang thông tin của cơ quan nhà nước, trang tình nguyện, nhóm mạng xã hội và các file danh sách do địa phương, tình nguyện viên tổng hợp. Mỗi nguồn chỉ có một phần thông tin: danh sách mộ cho biết mộ ở đâu nhưng hiếm khi ghi quê quán, còn hồ sơ theo đơn vị có quê và đơn vị nhưng không có nghĩa trang. Các công cụ hiện có chỉ hỗ trợ tìm kiếm theo chuỗi ký tự trong từng nguồn riêng lẻ, nên không nối được hai nửa thông tin này; trên mạng xã hội, số điện thoại của thân nhân lại hiển thị công khai và không được kiểm duyệt.
+
+Đồ án tiếp cận vấn đề như một bài toán so khớp bản ghi (entity resolution) có người kiểm duyệt, vì hướng này cho kết quả giải thích được và đặt quyết định cuối cùng vào tay con người. Giải pháp gồm máy chủ Django REST và ứng dụng Android. Hệ thống thu thập, chuẩn hóa dữ liệu từ sáu nguồn thành kho 947.258 dòng nguồn với cơ chế nhập tăng dần, gộp trùng ngay khi nạp thành bản ghi tổng hợp từ mọi nguồn (chỉ tự gộp khi các nguồn không ghi khác nhau), đọc được file Excel bất kỳ và đọc ảnh danh sách mộ bằng mô hình ngôn ngữ lớn có kiểm soát. Công thức so khớp xử lý đặc thù tên và địa danh tiếng Việt như tên đệm, tên khác dấu, năm sinh khai tăng tuổi, tỉnh cũ và tỉnh sau sắp xếp năm 2025, phiên hiệu đơn vị, khoảng cách giữa nơi hy sinh và nghĩa trang. Mỗi trong 29 luật so khớp và 17 quy tắc kiểm duyệt đều ghi rõ nguyên nhân và căn cứ. Quy trình kiểm duyệt tách bạch ``gợi ý'' với ``đã xác minh'', và chỉ chuyển liên hệ khi các bên đồng ý.
+
+Trên bộ 34 cặp có nhãn, hệ thống đạt precision, recall và F1 bằng 1,0 tại ngưỡng 60. Trên 300 bài tìm mộ giả lập từ bản ghi thật, hệ thống tìm lại đúng mộ gốc trong 94,0\% trường hợp với thời gian 0,145 giây mỗi bài. Hệ thống có 129 kiểm thử tự động phía máy chủ và 27 kiểm thử phía ứng dụng, tất cả đều đạt.
+\begin{flushright}
+Sinh viên thực hiện\\
+\begin{tabular}{@{}c@{}}
+\textit{(Ký và ghi rõ họ tên)}
+\end{tabular}
+\end{flushright}
+
+\end{document}

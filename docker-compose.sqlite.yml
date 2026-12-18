@@ -1,0 +1,32 @@
+# Bản triển khai TIẾT KIỆM: chỉ 2 container (Django + Caddy), dữ liệu là file SQLite trong thư mục ./data.
+# Giống hệt cách hệ thống chạy khi làm đồ án; đủ cho số người dùng nhỏ. RAM khuyến nghị 4 GB (tối thiểu 2 GB + swap).
+#   docker compose -f docker-compose.sqlite.yml up -d --build
+# Cần: file .env (sao chép .env.example), thư mục ./data chứa db.sqlite3 và media/ (xem HUONG_DAN_TRIEN_KHAI.md).
+services:
+  web:
+    build: ./backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: sqlite:////app/data/db.sqlite3
+      MEDIA_ROOT: /app/data/media
+      DJANGO_DEBUG: "false"
+    # 2 tiến trình cho máy 2–4 GB RAM; timeout dài hơn cho thao tác quản trị nặng
+    command: sh -c "python manage.py migrate --noinput && gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 2 --timeout 120"
+    volumes:
+      - ./data:/app/data
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/media:/srv/media:ro
+      - caddy_data:/data
+    depends_on: [web]
+
+volumes:
+  caddy_data:

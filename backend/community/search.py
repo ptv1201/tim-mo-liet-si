@@ -34,13 +34,25 @@ def apply_filters(qs, params, year_fields=("birth_year", "death_year")):
     return qs
 
 
+def query_parts(q: str) -> list[str]:
+    """Chia câu tìm thành các CỤM phải khớp liền nhau: phân cách bằng dấu phẩy / chấm phẩy / gạch.
+
+    "Nguyễn Văn An, Hải Hậu" -> ["nguyen van an", "hai hau"].
+    """
+    import re
+    return [p for p in (norm(x) for x in re.split(r"[,;|/]+|\s[-–]\s", q or "")) if p][:5]
+
+
 def apply_text_query(qs, q: str, default_order: str):
+    parts = query_parts(q)
     q = norm(q or "")
-    if not q:
+    if not parts:
         return qs.order_by(default_order)
-    for token in q.split()[:8]:
-        # Khớp từ đầu một từ: "hoat" khớp "Hoạt" nhưng không khớp "Thoát"
-        qs = qs.filter(search_text__contains=" " + token)
+    for part in parts:
+        # Mỗi cụm phải xuất hiện LIỀN NHAU, đúng thứ tự, bắt đầu từ đầu một từ: "le van tam" chỉ khớp bài có
+        # "Lê Văn Tám/Tâm…", không khớp bài danh sách dài có chữ "Lê", "Văn", "tâm" rải rác ở các dòng khác nhau.
+        # Chữ cuối được khớp phần đầu ("nguyen van ho" khớp "Nguyễn Văn Hoạt") để gõ dở vẫn ra.
+        qs = qs.filter(search_text__contains=" " + part)
     # Ưu tiên kết quả mà cụm từ tìm nằm ở đầu (họ tên với bản ghi, tiêu đề với bài đăng)
     from django.db.models import Case, IntegerField, Value, When
     head = Case(When(search_text__startswith=" " + q, then=Value(0)), default=Value(1), output_field=IntegerField())

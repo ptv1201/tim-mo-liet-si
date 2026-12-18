@@ -117,9 +117,10 @@ fun ProfileScreen(back: () -> Unit, openPost: (Long) -> Unit, onLoggedOut: () ->
             Picker("Vai trò", ProviderRole.entries, s.role, { it.label }) { r -> r?.let { vm.onAction(ProfileAction.Role(it)) } }
             OutlinedTextField(
                 s.phone, { vm.onAction(ProfileAction.Phone(it)) }, Modifier.fillMaxWidth(), singleLine = true,
-                label = { Text("Số điện thoại (không công khai)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                label = { Text("Số điện thoại tài khoản (không công khai)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
             )
-            Text("Số điện thoại chỉ người kiểm duyệt thấy, và chỉ được chuyển cho bên kia khi bạn bấm \"Đồng ý kết nối\".",
+            Text("Không hiện công khai. Chỉ dùng DỰ PHÒNG: khi kết nối liên hệ mà bạn không ghi liên hệ riêng (trong bài đăng " +
+                "hoặc khi gửi yêu cầu), số này được chuyển cho bên kia, và chỉ sau khi hai bên đồng ý.",
                 style = MaterialTheme.typography.bodySmall)
             ErrorText(s.error)
             Button(onClick = { vm.onAction(ProfileAction.Save) }) { Text("Lưu") }

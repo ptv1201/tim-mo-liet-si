@@ -95,6 +95,8 @@ data class Post(
     val externalUrl: String = "",
     /** Lúc kiểm duyệt duyệt / trả về bài (người đăng nhận thông báo ngay lúc đó) */
     val reviewedAt: String = "",
+    /** File đính kèm (người đăng tải lên, hoặc tải từ link chia sẻ trong bài) */
+    val files: List<PostAttachment> = emptyList(),
 ) {
     val statusLabel get() = when (status) { "resolved" -> "Đã tìm thấy"; "hidden" -> "Đã ẩn"; else -> "Đang mở" }
 }
@@ -174,6 +176,24 @@ data class MartyrRecord(
     /** "provider" = có người cung cấp để kiểm duyệt hỏi; "none" = chỉ có thông tin mộ (luật D11). */
     val contactMode: String = "none",
     val nextSteps: List<String> = emptyList(),
+    /** Các nguồn khác cùng ghi nhận liệt sĩ này (bản ghi trùng đã gộp hồ sơ, luật D15). */
+    val otherSources: List<OtherSource> = emptyList(),
+    /** Trường được điền từ nguồn khác cùng hồ sơ (bản ghi tổng hợp): tên trường API -> tên nguồn. */
+    val filledFrom: Map<String, String> = emptyMap(),
+)
+
+/** Một nguồn khác cùng ghi nhận liệt sĩ (bản ghi trùng đã gộp vào cùng hồ sơ). */
+data class OtherSource(
+    val id: Long,
+    val source: String,
+    val sourceKindLabel: String,
+    val fullName: String,
+    val birthYear: Int?,
+    val deathYear: Int?,
+    val hometown: String,
+    val cemetery: String,
+    val graveLocation: String,
+    val sourceUrl: String,
 )
 
 sealed interface SearchItem {
@@ -274,6 +294,8 @@ enum class MatchKind(val code: String, val label: String, val hint: String) {
 data class MatchSummary(
     val id: Long, val score: Double, val status: String, val kind: MatchKind,
     val aTitle: String, val bTitle: String, val llmReason: String,
+    /** Đã xác minh có căn cứ -> hai bên đã gộp vào một hồ sơ (luật D14) */
+    val verified: Boolean = false, val verifyNote: String = "",
 )
 
 data class MatchSide(
@@ -309,6 +331,8 @@ data class MatchReview(
 enum class MatchDecision(val code: String) {
     APPROVE("approve"), APPROVE_AND_NOTIFY("approve_notify"), NOTIFY("notify"),
     REJECT("reject"), CONTACT_SHARED("contact_shared"),
+    /** Đã xác minh có căn cứ -> gộp hồ sơ */
+    VERIFY("verify"),
 }
 
 data class ReportItem(
@@ -326,4 +350,17 @@ enum class UserAction(val code: String, val label: String) {
     REMOVE_MODERATOR("remove_moderator", "Thu quyền kiểm duyệt"),
     LOCK("lock", "Khóa tài khoản"),
     UNLOCK("unlock", "Mở khóa"),
+}
+
+/** File đính kèm bài đăng. status: pending | imported | not_useful | stored | error. */
+data class PostAttachment(
+    val id: Long, val name: String, val fileUrl: String, val sourceUrl: String, val size: Int,
+    val status: String, val statusLabel: String, val note: String, val importedRecords: Int,
+)
+
+/** Ảnh / file người đăng chọn trong form, chưa tải lên (tải sau khi bài được lưu). */
+data class PendingAttachment(val name: String, val mime: String, val bytes: ByteArray, val isImage: Boolean) {
+    val sizeLabel get() = if (bytes.size >= 1_048_576) "%.1f MB".format(bytes.size / 1_048_576f) else "${bytes.size / 1024 + 1} KB"
+    override fun equals(other: Any?) = other is PendingAttachment && other.name == name && other.bytes.contentEquals(bytes)
+    override fun hashCode() = name.hashCode() * 31 + bytes.contentHashCode()
 }

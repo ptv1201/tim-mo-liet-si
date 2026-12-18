@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -82,6 +83,14 @@ class RecordViewModel(
     }
 }
 
+private val FIELD_LABELS = mapOf(
+    "birth_year" to "Năm sinh", "death_year" to "Năm hy sinh", "hometown" to "Quê quán", "unit" to "Đơn vị",
+    "rank" to "Cấp bậc", "position" to "Chức vụ", "enlist_date" to "Nhập ngũ", "death_date" to "Ngày hy sinh",
+    "death_reason" to "Lý do hy sinh", "death_place" to "Nơi hy sinh", "cemetery" to "Nơi an táng",
+    "grave_location" to "Vị trí mộ", "father_name" to "Tên cha", "mother_name" to "Tên mẹ",
+    "relatives" to "Người thân", "relics" to "Di vật", "burial_story" to "Lời kể vị trí chôn cất",
+)
+
 @Composable
 fun RecordDetailScreen(id: Long, back: () -> Unit) {
     val vm = appViewModel(key = "record-$id") { RecordViewModel(it.searchRepository, it.moderationRepository, it.currentUser) }
@@ -122,6 +131,33 @@ fun RecordDetailScreen(id: Long, back: () -> Unit) {
             Field("Cấp bậc/đơn vị người cung cấp", r.providerDetail)
             Field("Đơn vị tiếp nhận", r.reportingOrg)
             Field("Thời điểm thu thập", r.collectedAt)
+            if (r.filledFrom.isNotEmpty()) {
+                // Bản ghi tổng hợp (luật D15): trường bản ghi này để trống được lấy từ nguồn khác cùng hồ sơ
+                Field("Bổ sung từ nguồn khác", r.filledFrom.entries.joinToString("\n") { (f, src) ->
+                    "${FIELD_LABELS[f] ?: f}: $src"
+                })
+            }
+            if (r.otherSources.isNotEmpty()) {
+                // Luật D15: cùng một liệt sĩ được nhiều danh sách ghi nhận -> gộp thành một, liệt kê các nguồn
+                SectionTitle("Nguồn khác cùng ghi nhận (${r.otherSources.size})")
+                r.otherSources.forEach { o ->
+                    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(o.source, style = MaterialTheme.typography.labelLarge)
+                            Text(o.sourceKindLabel, style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary)
+                            val years = listOfNotNull(o.birthYear?.let { "sinh $it" }, o.deathYear?.let { "hy sinh $it" })
+                            Field("Họ tên", o.fullName + if (years.isEmpty()) "" else " (${years.joinToString(", ")})")
+                            Field("Quê quán", o.hometown)
+                            Field("Nơi an táng", o.cemetery)
+                            Field("Vị trí mộ", o.graveLocation)
+                            if (o.sourceUrl.isNotBlank()) {
+                                TextButton(onClick = { runCatching { uri.openUri(o.sourceUrl) } }) { Text("Mở bản gốc") }
+                            }
+                        }
+                    }
+                }
+            }
             if (s.canModerate) {
                 Card(Modifier.padding(vertical = 8.dp)) {
                     Column(Modifier.padding(12.dp)) {

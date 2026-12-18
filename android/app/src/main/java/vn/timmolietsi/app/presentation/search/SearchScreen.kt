@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -71,6 +74,9 @@ fun SearchScreen(
     }
     CollectEffects(vm.effects) { if (it == SearchEffect.SessionExpired) onSessionExpired() }
 
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val showTop by androidx.compose.runtime.remember { androidx.compose.runtime.derivedStateOf { listState.firstVisibleItemIndex > 5 } }
     Scaffold(
         topBar = {
             TopBar("Tìm mộ liệt sĩ") {
@@ -88,9 +94,19 @@ fun SearchScreen(
             }
         },
         // Đăng bài kiểu Facebook: mở thẳng ô viết tự do (form đầy đủ vẫn mở được từ màn hình đó)
-        floatingActionButton = { ExtendedFloatingActionButton(onClick = createPost) { Text("+ Đăng bài") } },
+        floatingActionButton = {
+            Column(horizontalAlignment = androidx.compose.ui.Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // Lướt xuống sâu (quá 5 mục) thì hiện nút quay lên đầu trang, ngay trên nút Đăng bài
+                if (showTop) androidx.compose.material3.SmallFloatingActionButton(
+                    onClick = { scope.launch { listState.animateScrollToItem(0) } },
+                    modifier = Modifier.semantics { contentDescription = "Lên đầu trang" },
+                ) { Text("⬆", style = MaterialTheme.typography.titleLarge) }
+                ExtendedFloatingActionButton(onClick = createPost) { Text("+ Đăng bài") }
+            }
+        },
     ) { inner ->
-        LazyColumn(Modifier.fillMaxSize().padding(inner)) {
+        LazyColumn(Modifier.fillMaxSize().padding(inner), state = listState) {
             item {
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                     OutlinedTextField(

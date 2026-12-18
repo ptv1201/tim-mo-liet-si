@@ -1,0 +1,287 @@
+\documentclass[../DoAn.tex]{subfiles}
+\begin{document}
+
+Chương 3 đã trình bày nền tảng lý thuyết và các công nghệ được chọn. Chương này trình bày thiết kế kiến trúc (Mục~\ref{section:4.1}), thiết kế chi tiết (Mục~\ref{section:4.2}), kết quả xây dựng (Mục~\ref{section:4.3}), kiểm thử (Mục~\ref{section:4.4}) và triển khai (Mục~\ref{section:4.5}). Các giải pháp mang tính đóng góp được trình bày chi tiết ở Chương 5.
+
+\section{Thiết kế kiến trúc}
+\label{section:4.1}
+
+\subsection{Lựa chọn kiến trúc phần mềm}
+
+Hệ thống theo mô hình khách -- chủ: máy chủ Django cung cấp API REST và trang quản trị web, ứng dụng Android chỉ giao tiếp qua API trả về JSON. Máy chủ theo \emph{kiến trúc phân tầng} gồm tầng \emph{giao tiếp} (view, serializer, phân quyền), tầng \emph{dịch vụ} (các chuyển trạng thái nghiệp vụ như duyệt, xác minh, kết nối, đều kiểm tra điều kiện và ghi nhật ký), tầng \emph{miền so khớp} (chuẩn hóa, trích xuất, chấm điểm, danh mục luật; không phụ thuộc HTTP nên kiểm thử độc lập) và tầng \emph{dữ liệu} (model Django). Các \emph{tác vụ nền} như quét so khớp, cập nhật dữ liệu nguồn, đọc ảnh chạy trong luồng hoặc tiến trình riêng, có nhịp tim và cờ dừng lưu trong cơ sở dữ liệu. Ứng dụng theo Clean Architecture kết hợp MVI: \emph{Model} là lớp trạng thái bất biến của màn hình (ví dụ \code{MatchReviewState}), \emph{View} là các hàm Composable, \emph{Intent} là các lớp hành động; ViewModel gọi use case, use case gọi interface repository do tầng data cài đặt, các đối tượng được nối trong \code{AppContainer}. Hình~\ref{fig:kien-truc} minh họa kiến trúc tổng thể.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  kh/.style={draw,fill=nen,rounded corners=2pt,align=center,font=\footnotesize,minimum height=0.75cm,text width=3.1cm},
+  vung/.style={draw,dashed,rounded corners=4pt,inner sep=6pt}]
+  \node[kh] (p) at (0,3.0) {presentation\\\scriptsize Compose, ViewModel};
+  \node[kh] (dm) at (0,1.5) {domain\\\scriptsize use case, repository};
+  \node[kh] (dt) at (0,0.0) {data\\\scriptsize HttpClient};
+  \node[vung,fit=(p)(dt),label={[font=\scriptsize\bfseries]above:Ứng dụng Android}] {};
+  \draw[->] (p)--(dm); \draw[->] (dt)--(dm);
+  \node[kh] (cd) at (5.2,4.4) {Caddy (HTTPS)};
+  \node[kh] (api) at (5.2,3.0) {Tầng giao tiếp};
+  \node[kh] (sv) at (5.2,1.6) {Tầng dịch vụ};
+  \node[kh] (mk) at (5.2,0.2) {Miền so khớp};
+  \node[kh] (md) at (5.2,-1.2) {Tầng dữ liệu (ORM)};
+  \node[kh] (bg) at (9.4,0.9) {Tác vụ nền\\\scriptsize quét, nhập, đọc ảnh};
+  \node[vung,fit=(cd)(md)(bg),label={[font=\scriptsize\bfseries]above:Máy chủ (Docker)}] {};
+  \node[kh] (db) at (5.2,-3.0) {PostgreSQL / SQLite};
+  \node[kh] (cr) at (9.4,-3.0) {Crawler Selenium};
+  \node[kh] (ai) at (9.4,3.6) {DeepSeek API\\\scriptsize (tùy chọn)};
+  \draw[<->] (dt.east) -- node[below,font=\scriptsize,sloped]{REST/JSON, HTTPS} (cd.west);
+  \draw[->] (cd)--(api); \draw[->] (api)--(sv); \draw[->] (sv)--(mk); \draw[->] (mk)--(md);
+  \draw[->] (bg)--(mk.east); \draw[->] (md)--(db);
+  \draw[->] (cr)--node[right,font=\scriptsize]{CSV}(bg); \draw[<->,dashed] (bg)--(ai);
+\end{tikzpicture}
+\caption{Kiến trúc tổng thể của hệ thống}
+\label{fig:kien-truc}
+\end{figure}
+
+\subsection{Thiết kế tổng quan và chi tiết gói}
+
+Hình~\ref{fig:goi} là biểu đồ gói. Phía máy chủ, gói \code{config} chứa cấu hình và định tuyến; gói \code{community} chứa bài đăng, bình luận, thông báo, báo cáo, yêu cầu liên hệ, phân quyền, tìm kiếm và API kiểm duyệt; gói \code{matching} chứa bản ghi liệt sĩ, phiếu so khớp, cặp khớp, hồ sơ liệt sĩ, các mô-đun chuẩn hóa, chấm điểm, danh mục luật, nhập dữ liệu, đọc ảnh và tác vụ nền. Phía ứng dụng, gói \code{domain} không phụ thuộc gói nào; \code{presentation} và \code{data} cùng phụ thuộc \code{domain}; chỉ gói \code{di} biết cả hai để nối chúng. Nhờ vậy đổi cách gọi API không ảnh hưởng tới giao diện, và use case kiểm thử được bằng repository giả.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[scale=0.92,transform shape]
+  \node[goi] (cfg) at (0,3.0) {config};
+  \node[goi] (com) at (0,1.6) {community\\\scriptsize views, mod\_api, contact};
+  \node[goi] (mat) at (0,0.2) {matching\\\scriptsize pipeline, scoring, rules};
+  \node[goi] (orm) at (0,-1.2) {Django ORM / DRF};
+  \draw[phuthuoc] (cfg)--(com); \draw[phuthuoc] (com)--(mat); \draw[phuthuoc] (mat)--(orm);
+  \node[draw,dashed,fit=(cfg)(orm),inner sep=7pt,label={[font=\scriptsize\bfseries]above:Máy chủ}] {};
+  \node[goi] (di) at (6,3.0) {di\\\scriptsize AppContainer};
+  \node[goi] (pre) at (6,1.6) {presentation};
+  \node[goi] (dom) at (6,0.2) {domain};
+  \node[goi] (dat) at (9.6,0.2) {data};
+  \draw[phuthuoc] (di)--(pre); \draw[phuthuoc] (pre)--(dom); \draw[phuthuoc] (dat)--(dom);
+  \draw[phuthuoc] (di.east) -| (dat.north);
+  \node[draw,dashed,fit=(di)(dom)(dat),inner sep=7pt,label={[font=\scriptsize\bfseries]above:Ứng dụng Android}] {};
+\end{tikzpicture}
+\caption{Biểu đồ gói (mũi tên nét đứt: phụ thuộc)}
+\label{fig:goi}
+\end{figure}
+
+Trong gói \code{matching}, mỗi bản ghi (\code{MartyrRecord}) hoặc bài đăng (\code{Post}) có đúng một \code{MatchItem} (phiếu so khớp) chứa các trường đã chuẩn hóa; \code{MatchPair} liên kết hai phiếu; \code{Case} (hồ sơ liệt sĩ) gom nhiều phiếu qua \code{CaseMember}, mỗi thành viên ghi lại cặp đã đưa nó vào hồ sơ. Mô-đun \code{pipeline} dựng phiếu và tìm ứng viên, \code{scoring} chấm điểm, \code{services} điều khiển chuyển trạng thái cặp, \code{rules} chứa danh mục luật. Phiếu so khớp được tách khỏi dữ liệu gốc vì bài đăng và bản ghi có cấu trúc khác nhau, vì phiếu chỉ chứa trường đã chuẩn hóa có chỉ mục nên tìm ứng viên nhanh, và vì phiếu có trường \code{version} (mã băm các khóa) để chỉ chấm lại phần vừa đổi.
+
+\section{Thiết kế chi tiết}
+\label{section:4.2}
+
+\subsection{Thiết kế giao diện}
+
+Ứng dụng hướng tới Android 8.0 trở lên, màn hình dọc rộng 360--412dp, chuẩn Material 3. Vì người dùng chính là người cao tuổi, chữ nội dung không nhỏ hơn 14sp, nút chính cao tối thiểu 56dp và có nhãn bằng chữ; mỗi màn hình chỉ có một hành động chính nổi bật; hành động nguy hiểm (xóa, từ chối, không khớp) dùng màu đỏ, luôn có hộp thoại xác nhận và ô bắt buộc ghi lý do; dòng cảnh báo lừa đảo cố định ở đầu danh sách bài; danh sách dài có nút ``lên đầu trang'' và tự tải thêm. Giao diện thực tế được minh họa ở Mục~\ref{subsection:4.3.3}.
+
+\subsection{Thiết kế lớp}
+
+Lớp \code{MatchItem} có các thuộc tính chính: \code{norm\_name}, \code{given\_name} (họ tên bỏ dấu, tên gọi, có chỉ mục), \code{accent\_name} (họ tên giữ dấu, luật M28), \code{birth\_year}, \code{death\_year}, \code{province\_keys} và \code{old\_provinces} (tỉnh mới, tỉnh cũ), \code{district}, \code{commune}, \code{units}, \code{parents}, \code{cemetery}, \code{death\_area} và \code{cemetery\_area} (tỉnh nơi hy sinh, tỉnh nghĩa trang, luật M29), \code{case}, \code{version}, \code{dirty} và \code{active}. Lớp \code{MatchPair} lưu hai phiếu (mã nhỏ luôn ở \code{item\_a} để một cặp không lưu hai lần), phiên bản hai phiếu và phiên bản công thức tại thời điểm chấm, điểm cùng bảng chi tiết (độ giống từng trường, danh sách luật đã áp dụng), trạng thái, sự đồng ý của hai bên và thông tin xác minh. Các phương thức chuyển trạng thái nằm ở mô-đun \code{services} (\code{approve}, \code{verify}, \code{send\_notification}, \code{reject}, \code{give\_consent}), mỗi hàm kiểm tra trạng thái hiện tại và báo lỗi nếu không hợp lệ. Hình~\ref{fig:trang-thai-cap} là biểu đồ trạng thái của cặp khớp.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=0.9cm and 1.5cm,scale=0.9,transform shape]
+  \node[bat] (s) {};
+  \node[tt,right=0.9cm of s] (low) {auto\_low\\\scriptsize điểm thấp};
+  \node[tt,below=of low] (pen) {pending\\\scriptsize chờ duyệt};
+  \node[tt,right=of pen] (app) {approved\\\scriptsize đã duyệt};
+  \node[tt,right=of app] (not) {notified\\\scriptsize đã báo};
+  \node[tt,below=of pen] (rej) {rejected\\\scriptsize từ chối};
+  \node[tt,below=of not,fill=white,draw=xanh,line width=0.9pt] (ver) {đã xác minh\\\scriptsize gộp hồ sơ};
+  \draw[->] (s)--node[above,font=\scriptsize]{máy chấm}(low);
+  \draw[->] (low)--node[left,font=\scriptsize]{$\ge$ 60}(pen);
+  \draw[->] (pen)--node[above,font=\scriptsize]{duyệt}(app);
+  \draw[->] (app)--node[above,font=\scriptsize]{gửi báo}(not);
+  \draw[->] (pen)--node[left,font=\scriptsize]{từ chối}(rej);
+  \draw[->] (rej.west) to[out=150,in=210] node[left,font=\scriptsize,align=center]{tăng\\$\ge$10}(pen.west);
+  \draw[->] (not)--node[right,font=\scriptsize]{xác minh}(ver);
+  \draw[->] (app.south) to[out=-60,in=180] node[below,font=\scriptsize,pos=0.4]{xác minh}(ver.west);
+  \draw[->,loi] (ver.south) to[out=-90,in=-20] node[below,font=\scriptsize]{không khớp}(rej.east);
+  \draw[->,loi] (not.north) to[out=110,in=60] node[above,font=\scriptsize]{không khớp}(rej.north east);
+\end{tikzpicture}
+\caption{Biểu đồ trạng thái của cặp khớp}
+\label{fig:trang-thai-cap}
+\end{figure}
+
+Lớp \code{ContactRequest} lưu người gửi, bài đăng đích, lời nhắn, liên hệ riêng của người gửi, trạng thái (chờ người đăng, chờ kiểm duyệt, từ chối, đã chuyển, đóng) và ghi chú kiểm duyệt; thuộc tính \code{shared\_contact} chỉ trả liên hệ của bên kia khi yêu cầu đã được chuyển và chỉ cho hai người trong cuộc. Hình~\ref{fig:trinh-tu-lien-he} là biểu đồ trình tự của use case gửi yêu cầu liên hệ.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[scale=0.9,transform shape,ll/.style={draw,fill=nen,font=\scriptsize,minimum width=2.1cm,minimum height=0.6cm,align=center},
+  msg/.style={->,font=\scriptsize},tra/.style={->,dashed,font=\scriptsize}]
+  \foreach \x/\n/\t in {0/a/Ứng dụng\\(người tìm),2.6/v/ContactRequest\\ViewSet,5.2/c/contact\\(dịch vụ),7.8/d/CSDL,10.4/o/Ứng dụng\\(người đăng)} {
+    \node[ll] (\n) at (\x,0.35) {\t};
+    \draw[dashed,vien] (\x,-0.1) -- (\x,-7.0);
+  }
+  \draw[msg] (0,-0.7) -- node[above]{POST /contact-requests/} (2.6,-0.7);
+  \draw[msg] (2.6,-1.2) -- node[above]{create\_request()} (5.2,-1.2);
+  \draw[msg] (5.2,-1.7) -- node[above]{kiểm tra, lưu} (7.8,-1.7);
+  \draw[msg] (5.2,-2.2) -- node[above,pos=0.7]{thông báo} (10.4,-2.2);
+  \draw[tra] (2.6,-2.7) -- node[above]{201 Created} (0,-2.7);
+  \draw[msg] (10.4,-3.4) -- node[above,pos=0.3]{POST /respond/ (đồng ý)} (2.6,-3.4);
+  \draw[msg] (2.6,-3.9) -- node[above]{respond()} (5.2,-3.9);
+  \draw[msg] (5.2,-4.4) -- node[above]{chờ kiểm duyệt} (7.8,-4.4);
+  \node[font=\scriptsize,draw,fill=white] at (6.5,-5.2) {Kiểm duyệt viên: act (forwarded)};
+  \draw[msg] (5.2,-6.0) -- node[above,pos=0.6]{liên hệ bên kia} (10.4,-6.0);
+  \draw[msg] (5.2,-6.6) -- node[above]{liên hệ bên kia} (0,-6.6);
+\end{tikzpicture}
+\caption{Biểu đồ trình tự use case ``Gửi yêu cầu liên hệ''}
+\label{fig:trinh-tu-lien-he}
+\end{figure}
+
+\subsection{Thiết kế cơ sở dữ liệu}
+
+Hình~\ref{fig:erd} là biểu đồ thực thể -- liên kết rút gọn. Cơ sở dữ liệu có 18 bảng nghiệp vụ, chia hai nhóm. Nhóm cộng đồng gồm \code{Profile}, \code{Post}, \code{PostImage}, \code{PostFile}, \code{Comment}, \code{Report}, \code{Block}, \code{Notification}, \code{ContactRequest}. Nhóm so khớp gồm \code{MartyrRecord}, \code{Extraction}, \code{ImageReading}, \code{MatchItem}, \code{MatchPair}, \code{Case}, \code{CaseMember}, \code{JobState}, \code{AuditLog}. Cột \code{row\_hash} (mã băm SHA-256 của dòng nguồn) cùng \code{source\_ref} cho phép nhập lại một file mà chỉ ghi dòng mới hoặc đã đổi; cột \code{search\_text} là chuỗi không dấu gộp mọi trường văn bản dùng cho tìm kiếm cụm từ; cột \code{merged\_into} trỏ bản ghi trùng về bản ghi đại diện của liệt sĩ và cột \code{combined} lưu các trường bản ghi đại diện được bổ sung từ nguồn khác, ghi rõ nguồn (Mục~\ref{section:5.gop}); ràng buộc \code{item\_a < item\_b} cùng chỉ mục duy nhất bảo đảm mỗi cặp một dòng; các cột lọc thường dùng đều có chỉ mục. Khi phát triển hệ thống dùng SQLite ở chế độ WAL, khi triển khai dùng PostgreSQL 16; cấu trúc bảng được quản lý bằng migration của Django.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[scale=0.9,transform shape,
+  bang/.style={draw,rectangle split,rectangle split parts=2,rectangle split part fill={xanh!20,white},
+    font=\scriptsize,align=left,text width=3cm,inner sep=3pt}]
+  \node[bang] (user) at (0,3.6) {\textbf{User / Profile}\nodepart{two}email, mật khẩu băm\\vai trò, SĐT (riêng tư)};
+  \node[bang] (post) at (4.3,3.6) {\textbf{Post}\nodepart{two}kind, review\_status\\họ tên, năm, quê, đơn vị\\contact\_info (riêng tư)\\search\_text};
+  \node[bang] (rec) at (8.6,3.6) {\textbf{MartyrRecord}\nodepart{two}họ tên, năm, quê, đơn vị\\nghĩa trang, nơi hy sinh\\source, row\_hash\\merged\_into, combined};
+  \node[bang] (cr) at (0,0.7) {\textbf{ContactRequest}\nodepart{two}message, status};
+  \node[bang] (item) at (4.3,0.7) {\textbf{MatchItem}\nodepart{two}khóa chuẩn hóa\\version, dirty};
+  \node[bang] (pair) at (8.6,0.7) {\textbf{MatchPair}\nodepart{two}score, breakdown\\status, verified\_at};
+  \node[bang] (case) at (4.3,-1.6) {\textbf{Case / CaseMember}\nodepart{two}summary, via\_pair};
+  \node[bang] (img) at (0,-1.6) {\textbf{PostImage / ImageReading}\nodepart{two}content\_hash, kết quả đọc};
+  \node[bang] (log) at (8.6,-1.6) {\textbf{AuditLog}\nodepart{two}actor, action, target};
+  \draw (user) -- node[above,font=\scriptsize]{1 \quad *} (post);
+  \draw (post) -- node[left,font=\scriptsize]{1}(item);
+  \draw (rec) -- node[right,font=\scriptsize,pos=0.3]{1}(item);
+  \draw (item) -- node[above,font=\scriptsize]{2 \quad *}(pair);
+  \draw (item) -- node[left,font=\scriptsize]{0..1}(case);
+  \draw (cr) -- (post); \draw (img) -- (post);
+\end{tikzpicture}
+\caption{Biểu đồ thực thể -- liên kết rút gọn}
+\label{fig:erd}
+\end{figure}
+
+\section{Xây dựng ứng dụng}
+\label{section:4.3}
+
+\subsection{Thư viện và công cụ sử dụng}
+
+Bảng~\ref{table:cong-cu} liệt kê các công cụ chính kèm phiên bản.
+
+\begin{table}[H]
+\centering\small
+\caption{Thư viện và công cụ sử dụng}
+\label{table:cong-cu}
+\begin{tabularx}{\textwidth}{@{}p{3.6cm}p{5cm}X@{}}
+\toprule
+\textbf{Mục đích} & \textbf{Công cụ, phiên bản} & \textbf{Địa chỉ} \\ \midrule
+Máy chủ & Python 3.12.6, Django 5.1.15, DRF 3.15.2 & \url{https://www.djangoproject.com} \\
+So sánh chuỗi, đọc Excel & RapidFuzz 3.14.6, openpyxl 3.1.5 & \url{https://github.com/rapidfuzz/RapidFuzz} \\
+Cơ sở dữ liệu & SQLite 3 (WAL), PostgreSQL 16 & \url{https://www.postgresql.org} \\
+Thu thập dữ liệu & Selenium 4.50.0, Google Chrome & \url{https://www.selenium.dev} \\
+AI (tùy chọn) & DeepSeek API, \code{deepseek-flash} & \url{https://api-docs.deepseek.com} \\
+Ứng dụng & Kotlin 2.2.10, Compose BOM 2026.02.01, minSdk 26 & \url{https://developer.android.com/compose} \\
+Kiểm thử & Django test runner, JUnit 4.13.2, coroutines-test 1.9.0 & \url{https://junit.org/junit4} \\
+Triển khai & Docker Compose, Gunicorn 23.0.0, Caddy 2 & \url{https://docs.docker.com/compose} \\
+IDE, mã nguồn & Android Studio, Visual Studio Code, Git & \url{https://developer.android.com/studio} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Kết quả đạt được}
+
+Sản phẩm gồm bốn thành phần: máy chủ Django đóng gói thành image Docker (API, trang quản trị web và 22 lệnh quản trị); ứng dụng Android dạng tệp APK (khoảng 12 MB); bộ crawler cho ba nguồn web; và kho dữ liệu 947.258 dòng nguồn từ sáu nguồn cùng bộ dữ liệu đánh giá. Mã nguồn máy chủ gồm 70 tệp Python với khoảng 10.900 dòng (trong đó khoảng 1.700 dòng kiểm thử) và 18 bảng nghiệp vụ; ứng dụng gồm 43 tệp Kotlin với khoảng 6.050 dòng; crawler khoảng 1.100 dòng; danh mục luật gồm 29 luật so khớp và 17 quy tắc kiểm duyệt.
+
+\subsection{Minh họa các chức năng chính}
+\label{subsection:4.3.3}
+
+Hình~\ref{fig:man-nguoi-dung} là ba màn hình dành cho người dùng. Ở màn hình tìm kiếm (Hình~\ref{fig:man-tim-kiem}), gõ không dấu ``nguyen van hoat'' trả về 69 bản ghi có đúng cụm họ tên đó, kể cả các bản ghi ghi sai chữ hoa hay khác dấu, mỗi thẻ ghi rõ nguồn. Màn hình chi tiết bản ghi (Hình~\ref{fig:man-chi-tiet}, góc nhìn kiểm duyệt viên) hiện nguồn của dữ kiện, ghi chú nguồn gốc chưa xác minh và các nút xác minh; người dùng thông thường thấy thẻ ``Bước tiếp theo'' ở vị trí này. Ở màn hình đăng nhanh (Hình~\ref{fig:man-dang-nhanh}), với đoạn văn gõ không dấu, máy đọc đúng loại bài, họ tên, năm sinh, năm hy sinh, xã, huyện, tỉnh, đơn vị (E24 F304) và nhắc còn thiếu nghĩa trang.
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[t]{0.3\textwidth}\centering
+\hinhchup[\linewidth]{tim_kiem.png}{Tìm kiếm}
+\caption{Tìm kiếm}\label{fig:man-tim-kiem}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.3\textwidth}\centering
+\hinhchup[\linewidth]{chi_tiet_ban_ghi.png}{Chi tiết bản ghi}
+\caption{Chi tiết bản ghi}\label{fig:man-chi-tiet}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.3\textwidth}\centering
+\hinhchup[\linewidth]{dang_nhanh.png}{Đăng nhanh}
+\caption{Đăng nhanh}\label{fig:man-dang-nhanh}
+\end{subfigure}
+\caption{Các màn hình dành cho người dùng}
+\label{fig:man-nguoi-dung}
+\end{figure}
+
+Hình~\ref{fig:man-kiem-duyet-chung} là ba màn hình dành cho kiểm duyệt viên và quản trị viên: màn hình kiểm duyệt với thẻ đếm việc chờ, khung quét so khớp nhanh hoặc kỹ và các tab Bài chờ duyệt, Cặp khớp, Liên hệ, Báo cáo (Hình~\ref{fig:man-kiem-duyet}); màn hình xem xét một cặp bài tìm mộ -- bản ghi đạt 100 điểm với bảng so sánh tô xanh các trường giống nhau và hàng ``nơi hy sinh $\leftrightarrow$ nghĩa trang'' (Hình~\ref{fig:man-xem-cap}); và màn hình cập nhật dữ liệu nguồn cho thấy lần cập nhật gần nhất đọc 9.693 dòng, thêm 0, giữ nguyên 9.693 (Hình~\ref{fig:man-du-lieu}).
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[t]{0.3\textwidth}\centering
+\hinhchup[\linewidth]{kiem_duyet.png}{Kiểm duyệt}
+\caption{Kiểm duyệt}\label{fig:man-kiem-duyet}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.3\textwidth}\centering
+\hinhchup[\linewidth]{xem_cap.png}{Xem xét cặp khớp}
+\caption{Xem xét cặp khớp}\label{fig:man-xem-cap}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.3\textwidth}\centering
+\hinhchup[\linewidth]{du_lieu.png}{Cập nhật dữ liệu}
+\caption{Cập nhật dữ liệu}\label{fig:man-du-lieu}
+\end{subfigure}
+\caption{Các màn hình dành cho kiểm duyệt viên và quản trị viên}
+\label{fig:man-kiem-duyet-chung}
+\end{figure}
+
+\section{Kiểm thử}
+\label{section:4.4}
+
+Hệ thống được kiểm thử ở mức đơn vị (hàm chuẩn hóa, chấm điểm; use case, ViewModel của ứng dụng với repository giả) và mức tích hợp (gọi API thật trên cơ sở dữ liệu thử do Django tạo riêng). Các ca kiểm thử được thiết kế bằng phân hoạch tương đương kết hợp giá trị biên (năm sinh lệch đúng 5 và 6 năm, yêu cầu liên hệ thứ 5 và thứ 6 trong ngày) và kiểm thử chuyển trạng thái cho cặp khớp, yêu cầu liên hệ. Bảng~\ref{tab:kt-cham-diem} là các ca kiểm thử cho chức năng chấm điểm so khớp.
+
+\begin{table}[H]
+\centering\small
+\caption{Trường hợp kiểm thử chức năng chấm điểm so khớp}
+\label{tab:kt-cham-diem}
+\begin{tabularx}{\textwidth}{@{}p{0.5cm}Xp{4.2cm}p{1.1cm}@{}}
+\toprule
+\textbf{\#} & \textbf{Đầu vào (hai hồ sơ)} & \textbf{Mong đợi} & \textbf{Kết quả} \\ \midrule
+1 & Cùng họ tên, năm sinh lệch 1, cùng năm hy sinh, cùng tỉnh & $\ge$ 60, vào hàng chờ & Đạt \\
+2 & Chỉ trùng họ tên & $\le$ 45 (M18) & Đạt \\
+3 & Trùng họ tên và năm hy sinh & $\le$ 55 (M19) & Đạt \\
+4 & Cùng tên, cùng năm; Thái Bình / Hưng Yên & $\le$ 55 (M09, M24) & Đạt \\
+5 & Khác tên đệm Văn / Đình, mọi trường khác trùng & $\le$ 40 (M25) & Đạt \\
+6 & An / Anh & $\le$ 40 (M01) & Đạt \\
+7 & Nguyễn Trí Thức / Nguyễn Tri Thức & $<$ 100, không tự gộp (M28) & Đạt \\
+8 & Lê Thị Thủy / Lê Thị Thuỷ & 100 (chỉ khác kiểu đặt dấu) & Đạt \\
+9 & Hy sinh ở Quảng Trị, mộ ở Quảng Trị / Cà Mau & Gần điểm cao hơn xa (M29) & Đạt \\
+10 & Trung đoàn 24 / Sư đoàn 304 & Không mâu thuẫn (khác cấp) & Đạt \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Các ca kiểm thử chuyển trạng thái kiểm tra rằng không gửi được thông báo khi chưa duyệt hoặc gửi lần hai, không xác minh được khi thiếu căn cứ, đánh dấu không khớp sau khi đã báo thì tách hồ sơ và gửi thông báo báo lại; các ca kiểm thử liên hệ kiểm tra giới hạn 5 yêu cầu mỗi ngày, không gửi được tới bài của mình hay dữ liệu sưu tầm, và không phản hồi API nào chứa số điện thoại trước khi chuyển. Bảng~\ref{tab:kt-tong-ket} tổng kết: 129 kiểm thử máy chủ và 27 kiểm thử ứng dụng đều đạt. Kiểm thử cũng phát hiện lỗi trong quá trình phát triển, ví dụ khi thêm luật M28, một kiểm thử nghi trùng báo lỗi vì cặp khác dấu bị loại khỏi hàng chờ, dẫn tới việc xét ``tên gần như giống hệt'' trên tên đã bỏ dấu.
+
+\begin{table}[H]
+\centering\small
+\caption{Tổng kết kiểm thử tự động}
+\label{tab:kt-tong-ket}
+\begin{tabularx}{\textwidth}{@{}>{\footnotesize}p{5.6cm}Xr@{}}
+\toprule
+\textbf{Tệp kiểm thử} & \textbf{Nội dung} & \textbf{Số ca} \\ \midrule
+\code{test\_normalize.py}, \code{test\_scoring.py} & Chuẩn hóa, luật chấm điểm & 20 \\
+\code{test\_pipeline.py} & Lượt quét, nghi trùng, duyệt -- báo -- xác minh & 13 \\
+\code{test\_api.py}, \code{test\_moderation\_api.py} & Phân quyền, không lộ liên hệ, duyệt bài, tác vụ nền & 18 \\
+\code{test\_import\_nguoiduado.py} & Nhập tăng dần & 11 \\
+\code{test\_week\_features.py} & Danh mục luật, nhập Excel, đăng nhanh, liên hệ, đọc ảnh, tự gộp, M28, M29, gộp khi nạp và bản ghi tổng hợp (D15--D17) & 67 \\
+\code{UseCaseTest}, \code{ContactUseCaseTest}, \code{ViewModelTest} & Use case và ViewModel của ứng dụng & 27 \\ \midrule
+\multicolumn{2}{@{}l}{\textbf{Tổng}} & \textbf{156} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Triển khai}
+\label{section:4.5}
+
+Hệ thống được thiết kế để chạy trên một máy chủ ảo 2 vCPU, 4 GB RAM bằng Docker Compose với ba container: PostgreSQL 16 (dữ liệu ở volume riêng, có kiểm tra sức khỏe), Django chạy bằng Gunicorn ba tiến trình (tự chạy migration khi khởi động), và Caddy làm cổng vào HTTPS, phục vụ ảnh tải lên. Cơ sở dữ liệu được sao lưu hằng ngày, giữ 14 bản gần nhất; khóa bí mật và khóa API đọc từ biến môi trường. Trong thời gian làm đồ án, hệ thống được triển khai thử trên máy cá nhân (SQLite ở chế độ WAL) với ứng dụng chạy trên máy ảo Android và ba tài khoản thử ở ba vai trò. Kết quả đo khi vận hành: tìm kiếm toàn kho khoảng 0,2 giây; so khớp một bài mới trung bình 0,145 giây; lượt quét cho 51.877 bản ghi mới nhập mất khoảng bốn giờ; đọc 1.096 ảnh của 500 bài mất 64 phút với chi phí khoảng 0,83 USD; nạp 251.619 dòng danh sách mộ theo nghĩa trang kèm đối chiếu trùng ngay khi nạp mất khoảng 45 phút. Lỗi khóa cơ sở dữ liệu khi lượt quét nền chạy song song với thao tác duyệt đã được khắc phục bằng chế độ WAL và đọc dữ liệu theo lô.
+
+Chương này đã trình bày kiến trúc khách -- chủ với máy chủ phân tầng và ứng dụng Clean Architecture kết hợp MVI, thiết kế gói, lớp, cơ sở dữ liệu, kết quả xây dựng, 156 ca kiểm thử tự động đều đạt và mô hình triển khai. Chương tiếp theo trình bày chi tiết các giải pháp cốt lõi.
+
+\end{document}

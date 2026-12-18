@@ -8,7 +8,9 @@ Kiểm duyệt viên:
   Các danh sách nhận thêm ?page=N&date_from=YYYY-MM-DD&date_to=YYYY-MM-DD
   GET  /api/mod/matches/?status=pending       cặp hệ thống gợi ý trùng/liên quan
   GET  /api/mod/matches/{id}/                 so sánh hai bên từng trường
-  POST /api/mod/matches/{id}/act/             {"action": "approve"|"approve_notify"|"notify"|"reject"|"contact_shared"}
+  POST /api/mod/matches/{id}/act/             {"action": "approve"|"approve_notify"|"notify"|"verify"|"reject"|"contact_shared"}
+                                               verify: đã xác minh có căn cứ -> gộp hồ sơ (note = căn cứ, bắt buộc)
+                                               reject sau khi duyệt/báo: "không khớp" (note bắt buộc, tách hồ sơ, báo lại)
   GET  /api/mod/reports/?status=open          báo cáo vi phạm
   GET  /api/mod/contact-requests/             yêu cầu liên hệ chờ chuyển (thấy liên hệ riêng tư hai bên)
   POST /api/mod/contact-requests/{id}/act/    {"action": "forwarded"|"closed", "note": "..."}
@@ -39,13 +41,13 @@ from rest_framework.response import Response
 from matching.models import MartyrRecord, MatchPair
 from matching.presenters import compare_rows, pair_kind, pair_rules, side
 from matching.services import (
-    ModerationError, approve, log_action, mark_contact_shared, reject, send_notification,
+    ModerationError, approve, log_action, mark_contact_shared, reject, send_notification, verify,
 )
 
 from .models import Comment, ContactRequest, Notification, Post, ProviderRole, Report, ReviewStatus
 from .notify import notify
 from .roles import IsAdmin, IsModerator, role_of, set_moderator
-from .search import apply_filters, apply_text_query
+from .search import apply_filters, apply_text_query, query_parts
 from .serializers import PostSerializer
 
 User = get_user_model()
@@ -99,22 +101,80 @@ class RecordSerializer(serializers.ModelSerializer):
         from .contact import next_steps
         return next_steps(obj)
 
+    other_sources = serializers.SerializerMethodField(
+        help_text="Các nguồn khác cùng ghi nhận liệt sĩ này (bản ghi trùng đã gộp hồ sơ, luật D15)")
+
+    filled_from = serializers.SerializerMethodField(
+        help_text="Trường được điền thêm từ nguồn khác cùng hồ sơ: {trường: tên nguồn} (bản ghi tổng hợp, luật D15)")
+
+    def get_filled_from(self, obj):
+        return {f: v.get("source", "") for f, v in (obj.combined or {}).items()}
+
+    def to_representation(self, obj):
+        data = super().to_representation(obj)
+        data.pop("combined", None)
+        # Bản ghi đại diện hiện thành MỘT bản ghi tổng hợp: trường còn trống lấy từ nguồn khác cùng hồ sơ
+        for f, v in (obj.combined or {}).items():
+            if f in data and not data[f]:
+                data[f] = v.get("value")
+        return data
+
+    def get_other_sources(self, obj):
+        root_id = obj.merged_into_id or obj.pk
+        rows = (MartyrRecord.objects.filter(Q(pk=root_id) | Q(merged_into_id=root_id)).exclude(pk=obj.pk)
+                .order_by("pk")[:30])
+        return [{"id": r.pk, "source": r.source, "source_kind": r.source_kind,
+                 "source_kind_label": r.get_source_kind_display(), "full_name": r.full_name,
+                 "birth_year": r.birth_year, "death_year": r.death_year, "hometown": r.hometown,
+                 "cemetery": r.cemetery, "grave_location": r.grave_location, "source_url": r.source_url}
+                for r in rows]
+
+
+def collapse_merged(qs, source_kind: str | None = None):
+    """Mỗi liệt sĩ hiện MỘT lần (luật D15): ẩn bản ghi đã gộp vào bản ghi đại diện khác. Khi lọc theo loại nguồn,
+    chỉ ẩn bản ghi mà bản ghi đại diện của nó cũng thuộc loại đó (còn không thì nó là đại diện trong kết quả lọc)."""
+    if source_kind:
+        return qs.exclude(merged_into__isnull=False, merged_into__source_kind=source_kind)
+    return qs.filter(merged_into__isnull=True)
+
 
 class ModRecordSerializer(RecordSerializer):
     class Meta(RecordSerializer.Meta):
         exclude = ["search_text", "verified_by"]
 
 
-def _records_qs(params):
+def _records_qs(params, collapse_kind: str | None = None, collapse: bool = True):
     qs = MartyrRecord.objects.all()
     if params.get("source_kind"):
         qs = qs.filter(source_kind=params["source_kind"])
+        collapse_kind = params["source_kind"]
+    if collapse and params.get("all_rows") != "1":  # all_rows=1: xem mọi dòng nguồn, kể cả bản ghi đã gộp
+        qs = collapse_merged(qs, collapse_kind)
     if params.get("provider_role"):
         qs = qs.filter(provider_role=params["provider_role"])
     if params.get("verification"):
         qs = qs.filter(verification=params["verification"])
     qs = apply_filters(qs, params)
-    return apply_text_query(qs, params.get("q", ""), "full_name")
+    q = params.get("q", "")
+    parts = query_parts(q)
+    qs = apply_text_query(qs, q, "full_name")
+    if parts and _looks_like_name(parts[0]):
+        # Cụm đầu trông như họ tên: người có ĐÚNG họ tên đó lên đầu; sau đó mới tới bản ghi chỉ khớp ở chỗ khác
+        # (tên cha/mẹ/vợ: "lê thị hoa" vẫn tìm ra liệt sĩ có vợ tên Lê Thị Hoa; hoặc "Lê Văn" + quê "Tam Kỳ").
+        from django.db.models import Case, IntegerField, Value, When
+        from matching.normalize import norm_name
+        n = norm_name(parts[0])
+        hit = Case(When(Q(match_item__norm_name__startswith=n)
+                        | Q(match_item__isnull=True, search_text__startswith=" " + parts[0]), then=Value(0)),
+                   default=Value(1), output_field=IntegerField())
+        qs = qs.annotate(name_hit=hit).order_by("name_hit", *qs.query.order_by)
+    return qs
+
+
+def _looks_like_name(part: str) -> bool:
+    from matching.extract import VN_SURNAMES
+    words = part.split()
+    return len(words) >= 2 and words[0] in VN_SURNAMES
 
 
 class RecordViewSet(viewsets.ReadOnlyModelViewSet):
@@ -124,7 +184,8 @@ class RecordViewSet(viewsets.ReadOnlyModelViewSet):
         return ModRecordSerializer if IsModerator().has_permission(self.request, self) else RecordSerializer
 
     def get_queryset(self):
-        return _records_qs(self.request.query_params)
+        # Xem chi tiết theo id: mọi bản ghi (kể cả đã gộp) vẫn mở được; danh sách thì mỗi liệt sĩ một dòng
+        return _records_qs(self.request.query_params, collapse=self.action == "list")
 
     @action(detail=True, methods=["post"], permission_classes=[IsModerator])
     def verify(self, request, pk=None):
@@ -161,11 +222,10 @@ def search(request):
                                  p.get("q", ""), "-created_at").select_related("author__profile")
         posts = posts.annotate(comment_count=Count("comments", filter=Q(comments__is_hidden=False)))
     # Bản ghi nguồn: "official" = cơ quan nhà nước; "community" = website/nhóm tình nguyện tổng hợp
-    records = _records_qs(p)
-    if source == "official":
-        records = records.filter(source_kind=MartyrRecord.SourceKind.OFFICIAL)
-    elif source == "community":
-        records = records.filter(source_kind=MartyrRecord.SourceKind.COMMUNITY)
+    kind = {"official": MartyrRecord.SourceKind.OFFICIAL, "community": MartyrRecord.SourceKind.COMMUNITY}.get(source)
+    records = _records_qs(p, collapse_kind=kind)
+    if kind:
+        records = records.filter(source_kind=kind)
     n_posts, n_records = posts.count(), records.count()
     start, end = (page - 1) * size, page * size
     results = []
@@ -227,6 +287,9 @@ def import_excel(request):
         from matching import data_jobs
         if not source:
             return _bad("Cần đặt tên nguồn dữ liệu (VD: 'Danh sách liệt sĩ xã Hải Anh, 2026').")
+        if data_jobs.status().get("state") == "running":  # kiểm tra TRƯỚC khi lưu, để không đọng file thừa
+            return Response({**data_jobs.status(), "detail": "Đang có một tác vụ cập nhật dữ liệu chạy, vui lòng đợi."},
+                            status=status.HTTP_409_CONFLICT)
         path = data_jobs.save_upload(f)
         started, st = data_jobs.start(request.user, "excel", {"path": str(path), "filename": f.name, "source": source,
                                                               "sheet": request.data.get("sheet") or ""})
@@ -272,13 +335,17 @@ def data_jobs_view(request):
 
 
 # --- Kiểm duyệt --------------------------------------------------------------
+# Cặp có ít nhất một bài của người dùng trong app: mới có người để gửi thông báo. Cặp trùng bản ghi–bản ghi
+# hay bài Facebook–bài Facebook đã gộp thì không nằm trong "Đã duyệt, chưa gửi".
+_HAS_USER_POST = (Q(item_a__post__isnull=False, item_a__post__external_source="")
+                  | Q(item_b__post__isnull=False, item_b__post__external_source=""))
 @api_view(["GET"])
 @permission_classes([IsModerator])
 def mod_summary(request):
     return Response({
         "pending_posts": Post.objects.filter(review_status=ReviewStatus.PENDING).count(),
         "pending_matches": MatchPair.objects.filter(status=MatchPair.Status.PENDING).count(),
-        "approved_unsent": MatchPair.objects.filter(status=MatchPair.Status.APPROVED).count(),
+        "approved_unsent": MatchPair.objects.filter(status=MatchPair.Status.APPROVED).filter(_HAS_USER_POST).count(),
         "contact_requests": MatchPair.objects.filter(status=MatchPair.Status.NOTIFIED, contact_shared_at__isnull=True)
         .filter(Q(consent_a=True) | Q(consent_b=True)).count(),
         "open_reports": Report.objects.filter(status=Report.Status.OPEN).count(),
@@ -316,7 +383,7 @@ class ModPostViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
 
     def get_queryset(self):
         p = self.request.query_params
-        qs = Post.objects.select_related("author__profile").prefetch_related("images").annotate(
+        qs = Post.objects.select_related("author__profile").prefetch_related("images", "files").annotate(
             comment_count=Count("comments", filter=Q(comments__is_hidden=False)))
         if self.action != "list":
             return qs
@@ -376,7 +443,8 @@ class ModMatchListSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = MatchPair
-        fields = ["id", "score", "status", "llm_verdict", "llm_reason", "kind", "a_title", "b_title", "updated_at"]
+        fields = ["id", "score", "status", "llm_verdict", "llm_reason", "kind", "a_title", "b_title", "updated_at",
+                  "verified_at", "verify_note"]
 
     def _title(self, item):
         if item.post_id:
@@ -407,6 +475,8 @@ class ModMatchViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets
             qs = qs.filter(status=MatchPair.Status.NOTIFIED, contact_shared_at__isnull=True)
         elif st != "all":
             qs = qs.filter(status=st)
+        if st == MatchPair.Status.APPROVED:
+            qs = qs.filter(_HAS_USER_POST)  # chỉ cặp còn người để gửi thông báo
         kind = self.request.query_params.get("kind")
         if kind == "duplicate_records":
             qs = qs.filter(item_a__kind="record", item_b__kind="record")
@@ -438,6 +508,8 @@ class ModMatchViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets
                 send_notification(pair, request.user)
             elif act == "notify":
                 send_notification(pair, request.user)
+            elif act == "verify":
+                verify(pair, request.user, note)
             elif act == "reject":
                 reject(pair, request.user, note)
             elif act == "contact_shared":

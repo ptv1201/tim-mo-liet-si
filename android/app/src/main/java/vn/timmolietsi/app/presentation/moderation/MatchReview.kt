@@ -75,11 +75,14 @@ class MatchReviewViewModel(private val repo: ModerationRepository, private val d
                 launch(onError = { e -> setState { copy(busy = false) }; emit(MatchReviewEffect.Toast(e.message ?: "")) }) {
                     val r = decide(id, action.decision, action.note)
                     setState { copy(review = r, busy = false) }
+                    val dup = r.summary.kind == MatchKind.DUPLICATE_RECORDS
                     emit(MatchReviewEffect.Toast(when (action.decision) {
-                        MatchDecision.APPROVE -> "Đã duyệt và gom vào một hồ sơ liệt sĩ."
-                        MatchDecision.APPROVE_AND_NOTIFY -> "Đã duyệt và gửi thông báo cho các bên."
+                        MatchDecision.APPROVE -> if (dup) "Đã xác nhận trùng và gộp hồ sơ."
+                            else "Đã duyệt (gợi ý). Chưa gộp hồ sơ: bấm \"Xác minh khớp\" khi đã có căn cứ."
+                        MatchDecision.APPROVE_AND_NOTIFY -> "Đã duyệt và gửi thông báo (gợi ý, chưa xác minh)."
                         MatchDecision.NOTIFY -> "Đã gửi thông báo."
-                        MatchDecision.REJECT -> "Đã từ chối. Cặp này sẽ không được đề xuất lại."
+                        MatchDecision.VERIFY -> "Đã xác minh và gộp vào một hồ sơ liệt sĩ."
+                        MatchDecision.REJECT -> "Đã ghi nhận không khớp. Nếu đã gộp thì đã tách hồ sơ; người đã nhận thông báo được báo lại."
                         MatchDecision.CONTACT_SHARED -> "Đã ghi nhận chuyển liên hệ."
                     }))
                     if (action.decision != MatchDecision.APPROVE) emit(MatchReviewEffect.Done)
@@ -95,6 +98,7 @@ fun MatchReviewScreen(id: Long, back: () -> Unit, openPost: (Long) -> Unit, open
     val s by vm.state.collectAsStateWithLifecycle()
     val toast = rememberToaster()
     var rejecting by remember { mutableStateOf(false) }
+    var verifying by remember { mutableStateOf(false) }
     LaunchedEffect(id) { vm.onAction(MatchReviewAction.Load(id)) }
     CollectEffects(vm.effects) {
         when (it) {
@@ -108,7 +112,13 @@ fun MatchReviewScreen(id: Long, back: () -> Unit, openPost: (Long) -> Unit, open
         val m = r.summary
         Column(Modifier.fillMaxSize().padding(inner).verticalScroll(rememberScrollState()).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("${m.score.toInt()} điểm · ${m.kind.label} · ${statusLabel(m.status)}", style = MaterialTheme.typography.titleMedium)
+            Text("${m.score.toInt()} điểm · ${m.kind.label} · ${statusLabel(m.status)}" + if (m.verified) " · đã xác minh" else "",
+                style = MaterialTheme.typography.titleMedium)
+            if (m.verified) Text("Căn cứ xác minh: ${m.verifyNote}", style = MaterialTheme.typography.bodySmall)
+            else if (m.status in listOf("approved", "notified") && m.kind != MatchKind.DUPLICATE_RECORDS) Text(
+                "Mới là GỢI Ý: hai bên chưa gộp hồ sơ. Khi đã đối chiếu nguồn nhà nước / gia đình xác nhận, bấm \"Xác minh khớp\". " +
+                    "Nếu liên hệ, đối chiếu thấy sai, bấm \"Không khớp\".",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
             Text(m.kind.hint, style = MaterialTheme.typography.bodySmall)
             if (m.llmReason.isNotBlank()) Text("Nhận xét tự động (tham khảo): ${m.llmReason}", style = MaterialTheme.typography.bodySmall)
             SideCard("A", r.a, openPost, openRecord)
@@ -123,11 +133,20 @@ fun MatchReviewScreen(id: Long, back: () -> Unit, openPost: (Long) -> Unit, open
                 } }
             }
             HorizontalDivider()
-            Actions(r, s.busy, onDecide = { vm.onAction(MatchReviewAction.Decide(it)) }, onReject = { rejecting = true })
+            Actions(r, s.busy, onDecide = { vm.onAction(MatchReviewAction.Decide(it)) }, onReject = { rejecting = true },
+                onVerify = { verifying = true })
         }
     }
-    if (rejecting) ReasonDialog("Từ chối cặp này", "Lý do: khác người (khác quê/năm sinh/đơn vị…)", "Từ chối",
+    val after = s.review?.summary?.status in listOf("approved", "notified")
+    if (rejecting) ReasonDialog(
+        if (after) "Không khớp" else "Từ chối cặp này",
+        if (after) "Lý do không khớp (VD: gia đình đối chiếu giấy báo tử thấy khác đơn vị). Hồ sơ sẽ được tách, người đã nhận thông báo được báo lại."
+        else "Lý do: khác người (khác quê/năm sinh/đơn vị…)",
+        if (after) "Xác nhận không khớp" else "Từ chối",
         onDismiss = { rejecting = false }) { rejecting = false; vm.onAction(MatchReviewAction.Decide(MatchDecision.REJECT, it)) }
+    if (verifying) ReasonDialog("Xác minh khớp & gộp hồ sơ",
+        "Căn cứ xác minh (VD: đối chiếu Cổng thông tin liệt sĩ / Sở LĐ-TB&XH; gia đình xác nhận qua giấy báo tử)",
+        "Xác minh", onDismiss = { verifying = false }) { verifying = false; vm.onAction(MatchReviewAction.Decide(MatchDecision.VERIFY, it)) }
 }
 
 private fun statusLabel(s: String) = when (s) {
@@ -136,7 +155,7 @@ private fun statusLabel(s: String) = when (s) {
 }
 
 @Composable
-private fun Actions(r: MatchReview, busy: Boolean, onDecide: (MatchDecision) -> Unit, onReject: () -> Unit) {
+private fun Actions(r: MatchReview, busy: Boolean, onDecide: (MatchDecision) -> Unit, onReject: () -> Unit, onVerify: () -> Unit) {
     val st = r.summary.status
     val dup = r.summary.kind == MatchKind.DUPLICATE_RECORDS
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -148,11 +167,14 @@ private fun Actions(r: MatchReview, busy: Boolean, onDecide: (MatchDecision) -> 
             }
         }
         if (st == "approved" && !dup) Button(enabled = !busy, onClick = { onDecide(MatchDecision.NOTIFY) }) { Text("Gửi thông báo") }
+        if (st in listOf("approved", "notified") && !r.summary.verified) OutlinedButton(enabled = !busy, onClick = onVerify) {
+            Text("Xác minh khớp & gộp hồ sơ")
+        }
         if (st == "notified" && !r.contactShared) OutlinedButton(enabled = !busy, onClick = { onDecide(MatchDecision.CONTACT_SHARED) }) {
             Text("Đã chuyển liên hệ")
         }
-        if (st != "notified" && st != "rejected") TextButton(enabled = !busy, onClick = onReject) {
-            Text("Từ chối", color = MaterialTheme.colorScheme.error)
+        if (st != "rejected") TextButton(enabled = !busy, onClick = onReject) {
+            Text(if (st in listOf("approved", "notified")) "Không khớp" else "Từ chối", color = MaterialTheme.colorScheme.error)
         }
     }
 }

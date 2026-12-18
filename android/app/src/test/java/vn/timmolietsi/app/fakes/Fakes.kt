@@ -69,7 +69,10 @@ class FakePostRepository : PostRepository {
     override suspend fun reportPost(id: Long, reason: String) {}
     override suspend fun reportComment(id: Long, reason: String) {}
     override suspend fun blockUser(userId: Long) {}
-    override suspend fun uploadImage(postId: Long, bytes: ByteArray, mime: String) {}
+    override suspend fun uploadImage(postId: Long, bytes: ByteArray, mime: String) { uploaded += "img:$postId" }
+    val uploaded = mutableListOf<String>()
+    override suspend fun uploadFile(postId: Long, bytes: ByteArray, mime: String, fileName: String) { uploaded += "file:$postId:$fileName" }
+    override suspend fun removeFile(postId: Long, fileId: Long) {}
     override suspend fun imageBytes(url: String) = ByteArray(0)
 }
 

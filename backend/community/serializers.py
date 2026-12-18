@@ -5,7 +5,7 @@ from rest_framework import serializers
 
 from matching.models import MatchPair
 
-from .models import Comment, ContactRequest, Notification, Post, PostImage, Profile, ProviderRole
+from .models import Comment, ContactRequest, Notification, Post, PostFile, PostImage, Profile, ProviderRole
 from .roles import role_of
 
 User = get_user_model()
@@ -77,6 +77,15 @@ class PostImageSerializer(serializers.ModelSerializer):
         fields = ["id", "image", "caption", "created_at"]
 
 
+class PostFileSerializer(serializers.ModelSerializer):
+    status_label = serializers.CharField(source="get_status_display", read_only=True)
+
+    class Meta:
+        model = PostFile
+        fields = ["id", "file", "original_name", "url", "size", "status", "status_label", "note",
+                  "imported_records", "skipped_duplicates", "created_at"]
+
+
 class CommentSerializer(serializers.ModelSerializer):
     author = AuthorSerializer(read_only=True)
 
@@ -95,6 +104,7 @@ class CommentSerializer(serializers.ModelSerializer):
 class PostSerializer(serializers.ModelSerializer):
     author = AuthorSerializer(read_only=True)
     images = PostImageSerializer(many=True, read_only=True)
+    files = PostFileSerializer(many=True, read_only=True)
     comment_count = serializers.IntegerField(read_only=True)
     is_owner = serializers.SerializerMethodField()
     contact_mode = serializers.SerializerMethodField(help_text="owner | link | none (luật D11)")

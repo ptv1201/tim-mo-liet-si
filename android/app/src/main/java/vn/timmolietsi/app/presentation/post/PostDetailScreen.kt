@@ -70,6 +70,10 @@ fun PostDetailScreen(id: Long, back: () -> Unit, edit: () -> Unit) {
     var confirmDelete by remember { mutableStateOf(false) }
     var modDelete by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<Int?>(null) }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val items = uris.take(MAX_FILES).mapNotNull { readAttachment(context, it, false) }
+        if (items.isNotEmpty()) vm.onAction(PostDetailAction.UploadFiles(items))
+    }
 
     LaunchedEffect(id) { vm.onAction(PostDetailAction.Load(id)) }
     viewing?.let { start -> s.post?.let { ImageViewer(it.images, start) { viewing = null } } }
@@ -155,6 +159,13 @@ fun PostDetailScreen(id: Long, back: () -> Unit, edit: () -> Unit) {
                     Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                         // Hiện trọn ảnh (không cắt), cao tối đa 420dp; chạm để xem toàn màn hình
                         RemoteImage(url, Modifier.fillMaxWidth().heightIn(max = 420.dp), onClick = { viewing = i })
+                    }
+                }
+                if (p.files.isNotEmpty() || p.isOwner) {
+                    SectionTitle("File đính kèm (${p.files.size})")
+                    p.files.forEach { f -> AttachmentRow(f, canRemove = p.isOwner) { vm.onAction(PostDetailAction.RemoveFile(f.id)) } }
+                    if (p.isOwner && p.files.size < MAX_FILES) OutlinedButton(onClick = { filePicker.launch(FILE_MIME_TYPES) }) {
+                        Text("📄 Thêm file (Excel, CSV, PDF, Word)")
                     }
                 }
                 ScamWarning()
@@ -247,6 +258,29 @@ private fun CommentBar(s: PostDetailState, onAction: (PostDetailAction) -> Unit)
                 TextButton(enabled = s.draftComment.isNotBlank() && !s.sending, onClick = { onAction(PostDetailAction.SendComment) }) {
                     Text("Gửi")
                 }
+            }
+        }
+    }
+}
+
+/** Một file đính kèm: tên, trạng thái nạp dữ liệu, nút mở / tải về. */
+@Composable
+private fun AttachmentRow(f: vn.timmolietsi.app.domain.model.PostAttachment, canRemove: Boolean, onRemove: () -> Unit) {
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    val color = when (f.status) {
+        "imported" -> Color(0xFF1A7F37); "error" -> MaterialTheme.colorScheme.error; else -> Color(0xFF6E7781)
+    }
+    androidx.compose.material3.Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("📄 ${f.name}", style = MaterialTheme.typography.bodyMedium,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+            Text(f.statusLabel + if (f.importedRecords > 0) " · ${"%,d".format(f.importedRecords)} liệt sĩ" else "",
+                color = color, style = MaterialTheme.typography.labelMedium)
+            if (f.note.isNotBlank()) Text(f.note, style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (f.fileUrl.isNotBlank()) TextButton(onClick = { uri.openUri(f.fileUrl) }) { Text("Mở / tải về") }
+                if (f.sourceUrl.isNotBlank()) TextButton(onClick = { uri.openUri(f.sourceUrl) }) { Text("Link gốc") }
+                if (canRemove) TextButton(onClick = onRemove) { Text("Gỡ", color = MaterialTheme.colorScheme.error) }
             }
         }
     }

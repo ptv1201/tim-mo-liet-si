@@ -193,3 +193,40 @@ SCAM_KEYWORDS = [
 def scam_hits(text: str) -> list[str]:
     n = " " + norm(text) + " "
     return [k for k in SCAM_KEYWORDS if (" " + norm(k) + " ") in n]
+
+
+def accent_name(text: str) -> str:
+    """Họ tên GIỮ DẤU, chữ thường, chuẩn NFC, một khoảng trắng: "Nguyễn  Trí Thức" -> "nguyễn trí thức".
+    Dùng để phân biệt tên khác dấu ("Tám"/"Tâm"/"Tam") mà norm_name đã gộp làm một (luật M28)."""
+    t = unicodedata.normalize("NFC", (text or "").lower())
+    t = re.sub(r"[^\w\s]", " ", t)
+    return " ".join(t.split())[:120]
+
+
+def has_diacritics(text: str) -> bool:
+    return any(unicodedata.decomposition(ch) for ch in text if ch.isalpha()) or "đ" in text
+
+
+def place_area(text: str, cemetery: bool = False) -> list[str]:
+    """Các tỉnh CŨ (63 tỉnh) mà một địa danh chỉ tới, chỉ những tỉnh biết tọa độ (luật M29).
+    Với tên nghĩa trang, thêm các nghĩa trang nổi tiếng không ghi tên tỉnh ("NTLS Trường Sơn" -> Quảng Trị)."""
+    from .places import CEMETERY_PROVINCE_HINTS, OLD_PROVINCE_COORDS
+    found = old_province_keys(text)
+    if cemetery and not found:
+        n = " " + norm(text) + " "
+        for hint, provs in CEMETERY_PROVINCE_HINTS.items():
+            if " " + hint + " " in n:
+                found |= provs
+    return sorted(p for p in found if p in OLD_PROVINCE_COORDS)
+
+
+def unit_area(units) -> set[str]:
+    """Địa bàn của đơn vị gắn với vùng: quân khu ("qk4") và tỉnh đội ("td:quang tri"). Sư đoàn chủ lực thì không."""
+    from .places import MILITARY_REGION_PROVINCES, OLD_PROVINCE_COORDS
+    out: set[str] = set()
+    for u in units or ():
+        if u in MILITARY_REGION_PROVINCES:
+            out |= MILITARY_REGION_PROVINCES[u]
+        elif u.startswith("td:"):
+            out |= old_province_keys(u[3:])
+    return {p for p in out if p in OLD_PROVINCE_COORDS}

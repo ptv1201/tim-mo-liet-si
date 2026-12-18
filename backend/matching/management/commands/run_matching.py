@@ -24,10 +24,15 @@ class Command(BaseCommand):
         parser.add_argument("--full", action="store_true", help="Dựng lại hồ sơ mọi bài/bản ghi (sau khi đổi chuẩn hóa)")
         parser.add_argument("--loop", type=int, default=0, help="Số giây nghỉ giữa các lần chạy")
         parser.add_argument("--nightly-hour", type=int, default=2, help="Giờ chạy quét đêm khi dùng --loop")
+        parser.add_argument("--no-dup-scan", action="store_true",
+                            help="Bản ghi mới chỉ so với bài đăng, không dò trùng gần giống giữa các bản ghi (nhanh; "
+                                 "dùng sau khi nạp nguồn lớn — trùng chắc chắn đã gộp lúc nạp, luật D15)")
+        parser.add_argument("--no-images", action="store_true", help="Không đọc ảnh mới bằng DeepSeek ở lượt này")
 
     def handle(self, *args, **opts):
         if not opts["loop"]:
-            self.stdout.write(str(pipeline.run(nightly=opts["nightly"], full=opts["full"])))
+            self.stdout.write(str(pipeline.run(nightly=opts["nightly"], full=opts["full"],
+                                               dup_scan=not opts["no_dup_scan"], read_images=not opts["no_images"])))
             return
         last_nightly = None
         while True:
