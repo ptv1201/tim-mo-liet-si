@@ -33,7 +33,7 @@ Bản đầy đủ (`docker-compose.yml`) chạy thêm PostgreSQL, tốn RAM hơ
 
 - **CCCD gắn chip** và **điện thoại có camera**, để xác thực eKYC khi đăng ký `.id.vn`.
 - Tài khoản ngân hàng có app (chuyển khoản / VietQR) để trả tiền VPS.
-- Máy tính Windows đang có dự án. Toàn bộ mã **đã được commit**, cần **đẩy lên GitHub** trước khi làm bước 5.
+- Máy tính Windows đang có dự án. Toàn bộ mã đã ở nhánh `main` trên GitHub.
 - Dữ liệu cần chép lên máy chủ:
 
 | Dữ liệu | Dung lượng |
@@ -169,13 +169,11 @@ Kiểm tra: `docker compose version` phải in ra số phiên bản.
 
 Mã nằm ở GitHub `ptv1201/tim-mo-liet-si`.
 
-> **Lưu ý:** công việc hiện nằm trên nhánh `docs/huong-dan-bao-ve` và **chưa đẩy lên GitHub**. Cần làm một trong hai việc:
-> - đẩy nhánh lên rồi clone đúng nhánh, như lệnh dưới đây;
-> - gộp nhánh vào `main` rồi clone bình thường.
+Toàn bộ mã đã nằm trên nhánh `main` (cập nhật 18/12/2026).
 
 ```bash
 cd ~
-git clone -b docs/huong-dan-bao-ve https://github.com/ptv1201/tim-mo-liet-si.git timmo
+git clone https://github.com/ptv1201/tim-mo-liet-si.git timmo
 cd timmo
 ```
 
@@ -426,7 +424,6 @@ Dùng `docker-compose.yml` (có sẵn PostgreSQL và sao lưu `deploy/backup.sh`
 
 ## 15. Danh sách kiểm tra
 
-- [ ] Đẩy mã lên GitHub (nhánh `docs/huong-dan-bao-ve` hoặc gộp vào `main`)
 - [ ] Đăng ký `timmolietsi.id.vn` (hoặc tên khác) qua eKYC; ghi ngày hết hạn
 - [ ] Thuê VPS Việt Nam 2 vCPU / 4 GB / ≥ 40 GB, Ubuntu 24.04, thử 1 tháng
 - [ ] Bản ghi A trỏ về IP, `nslookup` đúng
